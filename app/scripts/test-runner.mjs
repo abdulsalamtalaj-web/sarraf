@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import './test-dashboard.mjs';
 
 const src = readFileSync(new URL('../www/runners/daily.js', import.meta.url), 'utf8');
 
-function makeEnv({ usd = [146, 147], tr = [3.4, 3.5], nowIso }) {
+function makeEnv({ usd = [146, 147], tr = [3.4, 3.5], apiResponse, nowIso }) {
   const kv = new Map();
   const sent = [];
   const handlers = {};
@@ -26,6 +27,7 @@ function makeEnv({ usd = [146, 147], tr = [3.4, 3.5], nowIso }) {
     addEventListener: (ev, fn) => { handlers[ev] = fn; },
     fetch: async (url) => {
       fetches++;
+      if (apiResponse && url.includes('rates.test')) return { ok: true, json: async () => apiResponse };
       if (url.includes('t.me/s/')) return { ok: true, text: async () => page };
       if (url.includes('er-api')) return { ok: true, json: async () => ({ rates: { TRY: 42, EUR: 0.9, SAR: 3.75, AED: 3.67, KWD: 0.307, JOD: 0.709 } }) };
       if (url.includes('gold-api')) throw new Error('يجب عدم استدعاء البورصة العالمية gold-api!');
@@ -172,5 +174,34 @@ const ok = (name) => { n++; console.log('  ✓', name); };
   await e4.fire('alertNow');
   assert.equal(e4.sent.length, 0);
   ok('تغيّر 0.2% أقل من النسبة → ما في إشعار');
+}
+
+{
+  const nowIso = '2026-11-13T10:00:00Z';
+  const e = makeEnv({ nowIso });
+  e.kv.set('widgetOn', 'true');
+  await e.fire('configure', { nativeWidgets: true, bgRefresh: false });
+  await e.fire('dailyCheck');
+  assert.equal(e.fetches, 0);
+  e.kv.set('lastRates', JSON.stringify({ fetched: nowIso, post_time: nowIso, usd_syp: { buy: 149, sell: 150 } }));
+  await e.fire('configure', { alert: { enabled: true, dir: 'above', value: 148 } });
+  await e.fire('dailyCheck');
+  assert.equal(e.sent.length, 1);
+  assert.equal(e.fetches, 0);
+  ok('فحص التنبيه من نشرة الويدجت الحديثة من دون جلب مكرر');
+}
+for (const variant of ['stale', 'older', 'expired']) {
+  const nowIso = '2026-11-13T10:00:00Z';
+  const apiResponse = { usd_syp: { buy: 152, sell: 153 }, fetched: nowIso, post_time: nowIso };
+  if (variant === 'stale') apiResponse.stale_fallback = true;
+  if (variant === 'older') apiResponse.post_time = '2026-11-13T09:40:00Z';
+  if (variant === 'expired') apiResponse.post_time = '2026-11-12T09:40:00Z';
+  const e = makeEnv({ nowIso, apiResponse });
+  if (variant !== 'expired') e.kv.set('lastRates', JSON.stringify({ post_time: nowIso, usd_syp: { buy: 140, sell: 141 } }));
+  await e.fire('configure', { apiUrl: 'https://rates.test/rates', alert: { enabled: true, dir: 'above', value: 150 } });
+  await e.fire('alertNow');
+  assert.equal(e.sent.length, 0);
+  if (variant !== 'expired') assert.equal(e.kvJ('lastRates').usd_syp.buy, 140);
+  ok('حجب التنبيه لبيانات قديمة: ' + variant);
 }
 console.log(`\n✓ ${n} اختبار للـ runner نجح`);

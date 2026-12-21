@@ -8,7 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.widget.RemoteViews;
 
-/** ويدجت 4×2 احترافية: شبكة 2×2 (الدولار، التركي، اليورو، ذهب عيار 21 بالدولار + سوري) مع زر تحديث فوري */
+/** ويدجت 4×2 احترافية: جدول السوق مع حركة الشراء مع زر تحديث فوري */
 public class RatesWidget extends AppWidgetProvider {
 
     public static final String ACTION_REFRESH = "com.liraconverter.app.WIDGET_REFRESH";
@@ -52,22 +52,27 @@ public class RatesWidget extends AppWidgetProvider {
 
     static void handleRefreshClick(Context c) {
         if (!SarrafData.isNetworkAvailable(c)) {
+            RatesSyncWorker.requestRefresh(c, true); // WorkManager waits for a connection.
             updateAll(c); // بلا نت: لا نترك الويدجت عالقة على "جاري التحديث…"
             return;
         }
         showRefreshingAll(c);
-        RatesSyncWorker.triggerImmediateRefresh(c);
+        RatesSyncWorker.requestRefresh(c, true);
     }
 
     static void render(Context c, AppWidgetManager m, int[] ids, boolean refreshing) {
         SarrafData.runner(c).edit().putString("widgetOn", "true").apply();
         SarrafData.Snapshot s = SarrafData.latest(c);
+        WidgetHistory history = WidgetHistory.read(c, s);
         String arrow = s == null ? "" : s.usdDir > 0 ? "▲" : s.usdDir < 0 ? "▼" : "";
-        int arrowColor = s != null && s.usdDir < 0 ? 0xFFF87171 : 0xFF22C55E;
+        int arrowColor = c.getColor(s != null && s.usdDir < 0 ? R.color.widget_down : R.color.widget_up);
 
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_rates);
-            v.setTextViewText(R.id.w_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(s, false));
+            history.bind(c, v, R.id.w_usd_trace, "usd");
+            history.bind(c, v, R.id.w_eur_trace, "eur");
+            history.bind(c, v, R.id.w_try_trace, "try");
+            v.setTextViewText(R.id.w_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(c, s, false));
             v.setTextViewText(R.id.w_usd_arrow, arrow);
             v.setTextColor(R.id.w_usd_arrow, arrowColor);
 
@@ -101,6 +106,7 @@ public class RatesWidget extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         render(c, m, ids, false);
         RatesSyncWorker.ensureScheduled(c);
+        RatesSyncWorker.requestRefresh(c, false);
     }
 
     @Override

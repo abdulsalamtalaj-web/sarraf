@@ -38,13 +38,17 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * مهمة خلفية أصلية عبر WorkManager تعمل كل 15 دقيقة تلقائياً (وعند ضغط ↻ على أي ويدجت):
- * 1) تجلب أحدث الأسعار (من الخادم المركزي أو مباشرة من تلغرام + gold-api كاحتياط) وتحدّث جميع الويدجتات فوراً.
+ * 1) تجلب أحدث الأسعار (من الخادم المركزي أو مباشرة من تلغرام) وتحدّث جميع الويدجتات فوراً.
  * 2) تفحص version.json كل 6 ساعات وترسل إشعاراً تلقائياً لكل المستخدمين عند صدور تحديث جديد!
  */
 public class RatesSyncWorker extends Worker {
@@ -67,28 +71,29 @@ public class RatesSyncWorker extends Worker {
                 .build();
             PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(RatesSyncWorker.class, 15, TimeUnit.MINUTES)
                 .setConstraints(constraints)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build();
             WorkManager.getInstance(c.getApplicationContext())
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, req);
+                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, req);
         } catch (Exception e) {
             Log.w(TAG, "schedule failed", e);
         }
     }
 
     /** تشغيل فوري عند ضغط زر ↻ على أي ويدجت */
-    public static void triggerImmediateRefresh(Context c) {
+    public static void requestRefresh(Context c, boolean manual) {
         try {
             Constraints constraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
-            Data data = new Data.Builder().putBoolean("manual", true).build();
+            Data data = new Data.Builder().putBoolean("manual", manual).build();
             OneTimeWorkRequest req = new OneTimeWorkRequest.Builder(RatesSyncWorker.class)
                 .setConstraints(constraints)
                 .setInputData(data)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
                 .build();
             WorkManager.getInstance(c.getApplicationContext())
-                .enqueueUniqueWork(WORK_NOW, ExistingWorkPolicy.REPLACE, req);
+                .enqueueUniqueWork(WORK_NOW, manual ? ExistingWorkPolicy.REPLACE : ExistingWorkPolicy.KEEP, req);
         } catch (Exception e) {
             Log.w(TAG, "immediate refresh failed", e);
         }
@@ -103,35 +108,43 @@ public class RatesSyncWorker extends Worker {
             JSONObject cur = SarrafData.runnerJson(c, "lastRates");
             long curFetched = cur != null && SarrafData.isSaneRates(cur) ? SarrafData.parseIso(cur.optString("fetched", null)) : 0;
             // في الفحص الدوري (غير اليدوي): إذا تم جلب نشرة صالحة قبل أقل من 10 دقائق لا نكرر الضغط على المصادر
-            boolean needFetch = manual || curFetched == 0 || (System.currentTimeMillis() - curFetched) >= 10L * 60_000L;
+            boolean needFetch = (manual || SarrafData.hasAnyWidget(c))
+                && RatePolicy.needsFetch(System.currentTimeMillis(), curFetched, manual);
+            boolean ok = !needFetch;
             if (needFetch) {
                 JSONObject settings = SarrafData.runnerJson(c, "settings");
                 String apiUrl = settings == null ? "" : settings.optString("apiUrl", "").trim();
-                boolean ok = false;
                 if (apiUrl.startsWith("https://")) {
                     try { ok = fetchFromWorker(c, apiUrl, manual); } catch (Exception e) { Log.w(TAG, "worker fetch err", e); }
                 }
                 if (!ok) {
-                    try { fetchDirectFallback(c, settings, manual); } catch (Exception e) { Log.w(TAG, "direct fallback err", e); }
+                    try { ok = fetchDirectFallback(c, settings, manual); } catch (Exception e) { Log.w(TAG, "direct fallback err", e); }
                 }
             }
+            if (isStopped()) return Result.failure();
+            if (needFetch) SarrafData.prefs(c).edit().putLong("failedAt", ok ? 0 : System.currentTimeMillis()).apply();
             RatesWidget.updateAll(c);
             // فحص التحديثات الجديدة وإرسال إشعار لكل المستخدمين عند صدور إصدار أحدث
-            checkNewVersionAndNotify(c);
-            return Result.success();
+            if (!manual) checkNewVersionAndNotify(c);
+            return ok ? Result.success() : retryOrFinish();
         } catch (Exception e) {
             Log.w(TAG, "bg sync failed", e);
             try { RatesWidget.updateAll(c); } catch (Exception ignored) { }
-            return Result.retry();
+            return retryOrFinish();
         }
+    }
+
+    private Result retryOrFinish() {
+        // Two extra attempts; periodic work remains scheduled after failure.
+        return getRunAttemptCount() < 2 ? Result.retry() : Result.failure();
     }
 
     private String httpGet(String urlStr) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(urlStr).openConnection();
         try {
             con.setUseCaches(false);
-            con.setConnectTimeout(8000);
-            con.setReadTimeout(10000);
+            con.setConnectTimeout(4500);
+            con.setReadTimeout(6000);
             con.setRequestProperty("Cache-Control", "no-cache");
             con.setRequestProperty("User-Agent", "Mozilla/5.0 (compatible; Sarraf/3.5)");
             int code = con.getResponseCode();
@@ -139,7 +152,11 @@ public class RatesSyncWorker extends Worker {
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
-                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                while ((line = br.readLine()) != null) {
+                    if (isStopped() || Thread.currentThread().isInterrupted() || sb.length() + line.length() > 2_000_000)
+                        throw new java.io.IOException("Cancelled or oversized response");
+                    sb.append(line).append('\n');
+                }
             }
             return sb.toString();
         } finally {
@@ -147,19 +164,23 @@ public class RatesSyncWorker extends Worker {
         }
     }
 
-    private void saveFreshRates(Context c, JSONObject fresh) {
+    private boolean saveFreshRates(Context c, JSONObject fresh) {
         try {
             fresh.put("parser_v", SarrafData.PARSER_VERSION);
-            if (!SarrafData.isSaneRates(fresh)) return;
+            if (isStopped() || fresh.optBoolean("stale_fallback") || !SarrafData.isSaneRates(fresh)) return false;
             JSONObject prev = SarrafData.runnerJson(c, "lastRates");
             if (prev != null && !SarrafData.isSaneRates(prev)) {
                 prev = null; // تجاهل وتطهير أي كاش قديم مسموم
             }
+            long newPost = SarrafData.parseIso(fresh.optString("post_time", null));
+            long prevPost = prev == null ? 0 : SarrafData.parseIso(prev.optString("post_time", null));
+            if (!RatePolicy.acceptPost(prevPost, newPost, System.currentTimeMillis())) return false;
             if (prev != null) {
-                long prevPost = SarrafData.parseIso(prev.optString("post_time", null));
-                long newPost = SarrafData.parseIso(fresh.optString("post_time", null));
-                // لا نكتب نشرة أقدم فوق نشرة أحدث سليمة محفوظة
-                if (prevPost > 0 && newPost > 0 && newPost < prevPost) return;
+                // توقيت الذهب مستقل عن وقت نشرة العملات.
+                JSONObject oldGold = prev.optJSONObject("gold");
+                JSONObject newGold = fresh.optJSONObject("gold");
+                if (oldGold != null && newGold != null && SarrafData.parseIso(oldGold.optString("post_time"))
+                        > SarrafData.parseIso(newGold.optString("post_time"))) fresh.put("gold", oldGold);
                 if (!fresh.has("gold") && prev.has("gold")) {
                     JSONObject prevGold = prev.optJSONObject("gold");
                     if (prevGold != null && !"gold-api".equals(prevGold.optString("source"))) {
@@ -198,9 +219,10 @@ public class RatesSyncWorker extends Worker {
                     }
                 }
             }
-            SarrafData.runner(c).edit().putString("lastRates", fresh.toString()).apply();
+            return SarrafData.saveLatest(c, fresh);
         } catch (Exception e) {
             Log.w(TAG, "saveFreshRates failed", e);
+            return false;
         }
     }
 
@@ -209,19 +231,18 @@ public class RatesSyncWorker extends Worker {
         String tok = manual ? ("_t=" + System.currentTimeMillis()) : ("_b=" + (System.currentTimeMillis() / 30_000L));
         JSONObject fresh = new JSONObject(httpGet(apiUrl + sep + "bg=1&" + tok));
         if (!fresh.has("usd_syp")) return false;
-        saveFreshRates(c, fresh);
-        return true;
+        return saveFreshRates(c, fresh);
     }
 
     /** جلب احتياطي مباشر من قنوات تلغرام (العملات + الذهب من النشرة نفسها، بلا البورصة العالمية) */
-    private void fetchDirectFallback(Context c, JSONObject settings, boolean manual) throws Exception {
+    private boolean fetchDirectFallback(Context c, JSONObject settings, boolean manual) throws Exception {
         List<String> channels = new ArrayList<>();
         if (settings != null) {
             JSONArray arr = settings.optJSONArray("channels");
             if (arr != null) {
                 for (int i = 0; i < arr.length(); i++) {
                     String s = arr.optString(i, "").trim().replaceFirst("^@", "");
-                    if (!s.isEmpty()) channels.add(s);
+                    if (!s.isEmpty() && !channels.contains(s)) channels.add(s);
                 }
             }
         }
@@ -236,9 +257,21 @@ public class RatesSyncWorker extends Worker {
         long bestGoldPost = 0;
         String tok = manual ? ("_t=" + System.currentTimeMillis()) : ("_b=" + (System.currentTimeMillis() / 30_000L));
 
-        for (String ch : channels) {
+        // Both channels share one deadline so a slow first source cannot block the second.
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        List<Callable<String>> requests = new ArrayList<>();
+        for (String ch : channels) requests.add(() -> httpGet("https://t.me/s/" + ch + "?" + tok));
+        List<Future<String>> pages;
+        try {
+            pages = pool.invokeAll(requests, 9, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        List<Double> mids = new ArrayList<>();
+        for (int n = 0; n < channels.size(); n++) {
+            String ch = channels.get(n);
             try {
-                String html = httpGet("https://t.me/s/" + ch + "?" + tok);
+                String html = pages.get(n).get();
                 String[] blocks = html.split("tgme_widget_message_wrap");
                 JSONObject chRates = null;
                 long chRatesPost = 0;
@@ -274,7 +307,8 @@ public class RatesSyncWorker extends Worker {
                     if (chRates != null && chGold != null) break;
                 }
 
-                if (chRates != null && (bestRates == null || chRatesPost > bestRatesPost)) {
+                if (chRates != null && chRatesPost > 0) mids.add(mid(chRates));
+                if (chRates != null && chRatesPost > 0 && (bestRates == null || chRatesPost > bestRatesPost + 15 * 60000L)) {
                     bestRates = chRates;
                     bestRatesPost = chRatesPost;
                 }
@@ -287,13 +321,28 @@ public class RatesSyncWorker extends Worker {
             }
         }
 
-        if (bestRates == null) return;
+        if (bestRates == null) return false;
+        JSONObject previous = SarrafData.runnerJson(c, "lastRates");
+        if (SarrafData.isSaneRates(previous)) {
+            long last = SarrafData.parseIso(previous.optString("post_time"));
+            double candidate = mid(bestRates);
+            if (System.currentTimeMillis() - last < 48 * 3600000L && Math.abs(mid(previous) / candidate - 1) > .10) {
+                int confirmations = 0;
+                for (double price : mids) if (Math.abs(price / candidate - 1) <= .02) confirmations++;
+                if (confirmations < 2) return false;
+            }
+        }
         if (bestGold != null) {
             finalizeGoldWithUsd(bestGold, bestRates.getJSONObject("usd_syp"));
             bestRates.put("gold", bestGold);
         }
         bestRates.put("fetched", isoNow());
-        saveFreshRates(c, bestRates);
+        return saveFreshRates(c, bestRates);
+    }
+
+    private static double mid(JSONObject obj) throws Exception {
+        JSONObject usd = obj.getJSONObject("usd_syp");
+        return (usd.getDouble("buy") + usd.getDouble("sell")) / 2;
     }
 
     private static String decodeHtml(String h) {
@@ -471,9 +520,9 @@ public class RatesSyncWorker extends Worker {
                 String l = raw.trim();
                 if (l.isEmpty()) continue;
                 boolean hasSyp = l.contains("سوري") || l.contains("ل.س") || l.contains("SYP");
-                boolean hasUsd = l.contains("دولار") || l.contains("USD") || l.contains("$");
-                boolean hasTr = l.contains("ترك") || l.contains("TRY");
-                boolean hasEur = l.contains("يورو") || l.contains("EUR");
+                boolean hasUsd = l.contains("دولار") || l.contains("USD") || l.contains("🇺🇸") || (hasSyp && l.contains("$"));
+                boolean hasTr = l.contains("ترك") || l.contains("TRY") || l.contains("🇹🇷");
+                boolean hasEur = l.contains("يورو") || l.contains("EUR") || l.contains("🇪🇺");
                 boolean hasOther = l.contains("ريال") || l.contains("درهم") || l.contains("دينار") || l.contains("ذهب")
                     || l.contains("عيار") || l.contains("فضة") || l.contains("فضه") || l.contains("برنت")
                     || l.contains("نفط") || l.contains("بيتكوين") || l.contains("أونص") || l.contains("اونص");
@@ -493,9 +542,9 @@ public class RatesSyncWorker extends Worker {
                     if (ns.find() && Double.isNaN(target[1])) target[1] = parseNum(ns.group(1));
                 }
             }
-            if (validPair(usd, 50, 2000)) out.put("usd_syp", pairObj(usd, 2000));
-            if (validPair(tr, 0.5, 80)) out.put("try_syp", pairObj(tr, 80));
-            if (validPair(eur, 50, 2500)) out.put("eur_syp", pairObj(eur, 2500));
+            if (RatePolicy.normalize(usd, 50, 2000)) out.put("usd_syp", pairObj(usd));
+            if (RatePolicy.normalize(tr, 0.5, 80)) out.put("try_syp", pairObj(tr));
+            if (RatePolicy.normalize(eur, 50, 2500)) out.put("eur_syp", pairObj(eur));
             if (out.has("usd_syp") && out.has("try_syp")) {
                 JSONObject u = out.getJSONObject("usd_syp"), t = out.getJSONObject("try_syp");
                 JSONObject ut = new JSONObject();
@@ -512,16 +561,8 @@ public class RatesSyncWorker extends Worker {
         } catch (Exception e) { return null; }
     }
 
-    private static boolean validPair(double[] p, double min, double max) {
-        if (Double.isNaN(p[0]) || Double.isNaN(p[1]) || p[0] > p[1]) return false;
-        double b = p[0] > max ? p[0] / 100.0 : p[0];
-        double s = p[1] > max ? p[1] / 100.0 : p[1];
-        return b >= min && s <= max;
-    }
-
-    private static JSONObject pairObj(double[] p, double max) throws Exception {
-        double b = p[0] > max ? p[0] / 100.0 : p[0];
-        double s = p[1] > max ? p[1] / 100.0 : p[1];
+    private static JSONObject pairObj(double[] p) throws Exception {
+        double b = p[0], s = p[1];
         JSONObject o = new JSONObject();
         o.put("buy", Math.round(b * 100.0) / 100.0);
         o.put("sell", Math.round(s * 100.0) / 100.0);

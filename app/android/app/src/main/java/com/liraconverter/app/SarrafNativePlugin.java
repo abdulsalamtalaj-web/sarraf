@@ -53,6 +53,16 @@ public class SarrafNativePlugin extends Plugin {
         return new File(new File(c.getFilesDir(), "updates"), "sarraf.apk");
     }
 
+    @PluginMethod
+    public void setAppearance(PluginCall call) {
+        boolean night = Boolean.TRUE.equals(call.getBoolean("night"));
+        android.app.Activity activity = getActivity();
+        if (activity != null) activity.runOnUiThread(() -> {
+            if (!activity.isFinishing()) MainActivity.colorBars(activity, night);
+        });
+        call.resolve();
+    }
+
     /** يتحقق إن كان المستخدم فتح التطبيق من إشعار "إصدار جديد" ويعيد تعيين العلم */
     @PluginMethod
     public void consumeOpenUpdate(PluginCall call) {
@@ -94,9 +104,7 @@ public class SarrafNativePlugin extends Plugin {
             try {
                 JSONObject obj = new JSONObject(raw);
                 obj.put("parser_v", SarrafData.PARSER_VERSION);
-                if (SarrafData.isSaneRates(obj)) {
-                    SarrafData.runner(getContext()).edit().putString("lastRates", obj.toString()).apply();
-                }
+                SarrafData.saveLatest(getContext(), obj);
             } catch (Exception ignored) { }
         }
         call.resolve();

@@ -5,7 +5,7 @@
 //  2) عند تغيّر السعر: إذا الدولار أو التركي أو الذهب تغيّر أكتر من النسبة المحددة (الافتراضي 1%)،
 //     بحد أقصى إشعار كل ساعتين.
 //  3) تنبيه سعر محدد: "خبّرني إذا الدولار صار فوق/تحت كذا" — مرة وحدة لكل قيمة.
-//  4) الويدجت: إذا في ويدجت على الشاشة منحدّث الأسعار كل نص ساعة تقريباً.
+//  4) الويدجت: يتولّى أندرويد تحديثها. نحتفظ بالمسار الاحتياطي للنسخ الأقدم.
 // الإشعار بيعرض بس العملات المفعّلة وبترتيب المستخدم (settings.order).
 
 const DAMASCUS_OFFSET_MIN = 3 * 60; // سوريا على UTC+3 طوال السنة
@@ -49,12 +49,19 @@ const ITEMS = {
 const pairOf = (r, it) => (it.remit ? r.remit && r.remit[it.key] : r[it.key]);
 const enabledOrder = (s) => (Array.isArray(s.order) && s.order.length ? s.order : ['USD', 'SYP', 'SYP_OLD', 'TRY', 'EUR', 'GOLD']);
 
-async function fetchTimed(url, ms) {
-  const limit = ms || 9000;
-  return Promise.race([
-    fetch(url),
-    new Promise((_, rej) => { setTimeout(() => rej(new Error('timeout')), limit); }),
-  ]);
+async function fetchTimed(url, ms, asText = false) {
+  let timer;
+  try {
+    return await Promise.race([
+      fetch(url).then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return asText ? res.text() : res.json();
+      }),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), ms); }),
+    ]);
+  } finally {
+    if (typeof clearTimeout === 'function') clearTimeout(timer);
+  }
 }
 
 const FX_CACHE_MS = 6 * 3600 * 1000;
@@ -64,25 +71,18 @@ async function getRates(s) {
   if (s.apiUrl) {
     try {
       const sep = s.apiUrl.indexOf('?') >= 0 ? '&' : '?';
-      const res = await fetchTimed(s.apiUrl + sep + bucket, 8000);
-      if (res.ok) {
-        const d = await res.json();
-        if (d && d.usd_syp) return d;
-      }
+      const d = await fetchTimed(s.apiUrl + sep + bucket, 8000);
+      if (d && d.usd_syp) return d;
     } catch (e) { /* ننتقل للقراءة المباشرة */ }
   }
   const page = async (ch) => {
-    const res = await fetchTimed('https://t.me/s/' + encodeURIComponent(ch) + '?' + bucket, 9000);
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.text();
+    return fetchTimed('https://t.me/s/' + encodeURIComponent(ch) + '?' + bucket, 9000, true);
   };
   const fx = async () => {
     const cached = kvGet('fxCache');
     if (cached && cached.rates && cached.at && (Date.now() - cached.at) < FX_CACHE_MS) return cached.rates;
     try {
-      const res = await fetchTimed('https://open.er-api.com/v6/latest/USD', 7000);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const rates = (await res.json()).rates;
+      const rates = (await fetchTimed('https://open.er-api.com/v6/latest/USD', 7000)).rates;
       if (rates) kvSet('fxCache', { at: Date.now(), rates });
       return rates;
     } catch (e) {
@@ -100,15 +100,23 @@ async function getRates(s) {
 }
 
 // جلب مع حفظ؛ عند الفشل يرجع آخر سعر محفوظ مع stale=true
+function staleQuote(r) {
+  const age = minutesSince(r && r.post_time);
+  return !r || r.stale_fallback || !Number.isFinite(age) || age < -5 || age >= 240;
+}
+
 async function fresh(s) {
   try {
     const r = await getRates(s);
-    if (!r.gold) {
-      const old = kvGet('lastRates');
-      if (old && old.gold && old.gold.source !== 'gold-api') r.gold = old.gold;
-    }
+    const old = kvGet('lastRates');
+    const pair = r.usd_syp || {};
+    if (r.stale_fallback || !(pair.buy >= 50 && pair.sell <= 2000 && pair.buy <= pair.sell)
+        || (old && (Date.parse(r.post_time) || 0) < Date.parse(old.post_time))
+        || minutesSince(r.post_time) < -5) return { r: old || r, stale: true };
+    if (old && old.gold && old.gold.source !== 'gold-api'
+        && (!r.gold || Date.parse(old.gold.post_time) > Date.parse(r.gold.post_time))) r.gold = old.gold;
     kvSet('lastRates', r);
-    return { r, stale: false };
+    return { r, stale: staleQuote(r) };
   } catch (e) {
     return { r: kvGet('lastRates'), stale: true };
   }
@@ -119,7 +127,7 @@ async function weeklyVideoLine(s, today) {
   const last = kvGet('lastVideoDay');
   if (last && (Date.parse(today) - Date.parse(last)) / 86400000 < 7) return '';
   try {
-    const c = await (await fetch(s.contentUrl)).json();
+    const c = await fetchTimed(s.contentUrl, 5000);
     const v = c && c.weekly_video;
     if (!v || !v.url) return '';
     kvSet('lastVideoDay', today);
@@ -223,7 +231,7 @@ async function checkChange(s, r) {
   const cur = {};
   if (order.indexOf('USD') >= 0) cur.USD = r.usd_syp[mode];
   if (order.indexOf('TRY') >= 0 && r.try_syp) cur.TRY = r.try_syp[mode];
-  if (order.indexOf('GOLD') >= 0) { const g = g21Syp(r, mode); if (g) cur.GOLD = g; }
+  if (order.indexOf('GOLD') >= 0 && !staleQuote(r.gold)) { const g = g21Syp(r, mode); if (g) cur.GOLD = g; }
   const base = kvGet('changeBase');
   if (!base) { kvSet('changeBase', cur); return false; }
   const names = { USD: 'الدولار', TRY: 'التركي', GOLD: 'غرام 21' };
@@ -259,13 +267,15 @@ addEventListener('dailyCheck', async (resolve, reject) => {
 
     const slot = s.enabled ? upcomingSlot(s) : null;
     const needMorning = !!(slot && kvGet('preparedKey') !== slot.key);
-    const needAlert = s.alert && s.alert.enabled && age >= CHECK_EVERY_MIN && kvGet('alertFired') !== s.alert.dir + ':' + s.alert.value;
-    const needChange = s.change && s.change.enabled && age >= CHECK_EVERY_MIN;
-    const needWidget = kvGet('widgetOn') === true && age >= WIDGET_EVERY_MIN;
+    const needAlert = s.alert && s.alert.enabled && kvGet('alertFired') !== s.alert.dir + ':' + s.alert.value;
+    const needChange = s.change && s.change.enabled;
+    const needWidget = !s.nativeWidgets && kvGet('widgetOn') === true && age >= WIDGET_EVERY_MIN;
     const needBgKeepFresh = s.bgRefresh === true && age >= WIDGET_EVERY_MIN; // تحديث تلقائي بالخلفية للتطبيق حتى بدون ويدجت
     if (!needMorning && !needAlert && !needChange && !needWidget && !needBgKeepFresh) return resolve();
 
-    const { r, stale } = await fresh(s);
+    // The native widget may have just fetched the quote. Check alerts even then.
+    const { r, stale } = age >= 0 && age < CHECK_EVERY_MIN && last && last.usd_syp
+      ? { r: last, stale: staleQuote(last) } : await fresh(s);
     if (needMorning) await prepareMorning(s, r, stale, slot.key);
     if (!stale) { await checkAlert(s, r); await checkChange(s, r); }
     resolve();

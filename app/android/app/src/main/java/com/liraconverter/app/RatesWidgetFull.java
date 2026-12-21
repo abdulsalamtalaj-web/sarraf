@@ -16,7 +16,7 @@ public class RatesWidgetFull extends AppWidgetProvider {
 
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_full);
-            v.setTextViewText(R.id.wf_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(s, false));
+            v.setTextViewText(R.id.wf_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(c, s, false));
 
             v.setTextViewText(R.id.wf_usd_b, s == null ? "—" : SarrafData.fmt(s.usdBuy, 2));
             v.setTextViewText(R.id.wf_usd_s, s == null ? "—" : SarrafData.fmt(s.usdSell, 2));
@@ -54,6 +54,7 @@ public class RatesWidgetFull extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         render(c, m, ids, false);
         RatesSyncWorker.ensureScheduled(c);
+        RatesSyncWorker.requestRefresh(c, false);
     }
 
     @Override

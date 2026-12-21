@@ -1,0 +1,57 @@
+<resources>
+    <style name="MarketRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="MarketCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/widget_ink</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textDirection">ltr</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">9sp</item>
+        <item name="android:autoSizeMaxTextSize">17sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+        <item name="android:text">—</item>
+    </style>
+    <style name="MarketCell.Title">
+        <item name="android:gravity">right|center_vertical</item>
+        <item name="android:textDirection">firstStrong</item>
+        <item name="android:textColor">@color/widget_accent</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:autoSizeMaxTextSize">14sp</item>
+    </style>
+    <style name="MarketCell.Label">
+        <item name="android:textColor">@color/widget_muted</item>
+        <item name="android:textSize">10sp</item>
+        <item name="android:textDirection">rtl</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
+    </style>
+    <style name="MarketTrace">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_weight">0.8</item>
+        <item name="android:padding">3dp</item>
+        <item name="android:scaleType">fitXY</item>
+    </style>
+    <style name="MarketRefresh">
+        <item name="android:layout_width">30dp</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@drawable/widget_btn_refresh</item>
+        <item name="android:gravity">center</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:text">↻</item>
+        <item name="android:textColor">@color/widget_accent</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:contentDescription">تحديث الأسعار</item>
+    </style>
+</resources>

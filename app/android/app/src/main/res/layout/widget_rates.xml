@@ -1,177 +1,41 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- ويدجت 4×2 احترافية: شبكة 2×2 من البطاقات (دولار/سوري، تركي/سوري، يورو/سوري، ذهب 21 بالدولار + سوري) + تحديث فوري -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/w_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:layoutDirection="rtl"
-    android:padding="10dp"
-    android:background="@drawable/widget_bg">
-
-    <!-- الترويسة -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingBottom="6dp">
-
-        <ImageView
-            android:layout_width="20dp"
-            android:layout_height="20dp"
-            android:src="@mipmap/ic_launcher_round"
-            android:contentDescription="@null" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:text="صرّاف"
-            android:textColor="#F5C542"
-            android:textSize="14sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/w_time"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="6dp"
-            android:gravity="left|center_vertical"
-            android:text="—"
-            android:textColor="#94A89E"
-            android:textSize="11sp"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/w_refresh"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:gravity="center"
-            android:background="@drawable/widget_btn_refresh"
-            android:text="↻"
-            android:textColor="#F5C542"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+    android:id="@+id/w_root" android:background="@drawable/widget_bg"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layoutDirection="rtl" android:orientation="vertical"
+    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="5dp" android:paddingBottom="5dp">
+    <LinearLayout style="@style/MarketRow" android:layout_weight="1.2">
+        <TextView style="@style/MarketCell.Title" android:text="صرّاف" android:layout_weight="1.2"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/w_time" android:layout_weight="2"/>
+        <TextView style="@style/MarketRefresh" android:id="@+id/w_refresh"/>
     </LinearLayout>
-
-    <!-- الصف الأول: الدولار + التركي -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal">
-
-        <!-- بطاقة الدولار / سوري -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:background="@drawable/widget_tile">
-
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <ImageView android:layout_width="3dp" android:layout_height="12dp" android:src="@drawable/widget_bar_usd" android:contentDescription="@null" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:text="الدولار · سوري" android:textColor="#9BB6E8" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" />
-                <TextView android:id="@+id/w_usd_arrow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" android:textStyle="bold" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="2dp">
-                <TextView android:id="@+id/w_usd_b" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#EEF4F0" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" · " android:textColor="#6C8277" android:textSize="13sp" />
-                <TextView android:id="@+id/w_usd_s" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#B4C6BD" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
-            </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="شراء · مبيع (ل.س جديدة)" android:textColor="#7D9187" android:textSize="9sp" android:maxLines="1" />
-        </LinearLayout>
-
-        <!-- بطاقة التركي / سوري -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:background="@drawable/widget_tile">
-
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <ImageView android:layout_width="3dp" android:layout_height="12dp" android:src="@drawable/widget_bar_try" android:contentDescription="@null" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:text="التركي · سوري" android:textColor="#F4A5A5" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="2dp">
-                <TextView android:id="@+id/w_try_b" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#EEF4F0" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" · " android:textColor="#6C8277" android:textSize="13sp" />
-                <TextView android:id="@+id/w_try_s" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#B4C6BD" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
-            </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="شراء · مبيع (ل.س جديدة)" android:textColor="#7D9187" android:textSize="9sp" android:maxLines="1" />
-        </LinearLayout>
+    <LinearLayout style="@style/MarketRow" android:layout_weight="0.8">
+        <TextView style="@style/MarketCell.Label" android:text="ل.س جديدة" android:gravity="right|center_vertical"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/w_usd_arrow" android:layout_weight="0.8"/>
+        <TextView style="@style/MarketCell.Label" android:text="شراء"/>
+        <TextView style="@style/MarketCell.Label" android:text="مبيع"/>
     </LinearLayout>
-
-    <!-- الصف الثاني: اليورو + الذهب عيار 21 بالدولار -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="6dp"
-        android:orientation="horizontal">
-
-        <!-- بطاقة اليورو / سوري -->
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:background="@drawable/widget_tile">
-
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <ImageView android:layout_width="3dp" android:layout_height="12dp" android:src="@drawable/widget_bar_eur" android:contentDescription="@null" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:text="اليورو · سوري" android:textColor="#C4B5FD" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" />
-            </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="2dp">
-                <TextView android:id="@+id/w_eur_b" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#EEF4F0" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" · " android:textColor="#6C8277" android:textSize="13sp" />
-                <TextView android:id="@+id/w_eur_s" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:textColor="#B4C6BD" android:textSize="14sp" android:textStyle="bold" android:maxLines="1" />
-            </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="شراء · مبيع (ل.س جديدة)" android:textColor="#7D9187" android:textSize="9sp" android:maxLines="1" />
-        </LinearLayout>
-
-        <!-- بطاقة الذهب عيار 21 (بالدولار + المقابل بالسوري) -->
-        <LinearLayout
-            android:id="@+id/w_rowg"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:orientation="vertical"
-            android:gravity="center_vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
-            android:background="@drawable/widget_tile_gold">
-
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-                <ImageView android:layout_width="3dp" android:layout_height="12dp" android:src="@drawable/widget_bar_gold" android:contentDescription="@null" />
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="5dp" android:text="غرام ذهب 21" android:textColor="#F5C542" android:textSize="11sp" android:textStyle="bold" android:maxLines="1" />
-                <TextView android:id="@+id/w_gold_tag" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="" android:textColor="#D9C379" android:textSize="9sp" android:maxLines="1" />
-            </LinearLayout>
-            <TextView android:id="@+id/w_gold_usd" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textDirection="ltr" android:gravity="right" android:textColor="#F5C542" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" android:layout_marginTop="2dp" />
-            <TextView android:id="@+id/w_gold_syp" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="—" android:textColor="#D4C79A" android:textSize="9sp" android:maxLines="1" />
-        </LinearLayout>
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:text="🇺🇸 USD"/>
+        <ImageView style="@style/MarketTrace" android:id="@+id/w_usd_trace" android:contentDescription="حركة شراء الدولار"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_usd_b"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_usd_s"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:text="🇪🇺 EUR"/>
+        <ImageView style="@style/MarketTrace" android:id="@+id/w_eur_trace" android:contentDescription="حركة شراء اليورو"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_eur_b"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_eur_s"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:text="🇹🇷 TRY"/>
+        <ImageView style="@style/MarketTrace" android:id="@+id/w_try_trace" android:contentDescription="حركة شراء التركي"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_try_b"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_try_s"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow" android:background="@drawable/widget_tile_gold">
+        <TextView style="@style/MarketCell.Title" android:text="ذهب 21" android:textColor="@color/widget_gold"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/w_gold_tag" android:layout_weight="0.8"/>
+        <TextView style="@style/MarketCell" android:id="@+id/w_gold_usd"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/w_gold_syp"/>
     </LinearLayout>
 </LinearLayout>

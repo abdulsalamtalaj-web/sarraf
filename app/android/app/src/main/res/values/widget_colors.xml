@@ -1,0 +1,14 @@
+<resources>
+    <color name="widget_ink">#102640</color>
+    <color name="widget_muted">#334F67</color>
+    <color name="widget_accent">#245A84</color>
+    <color name="widget_up">#126439</color>
+    <color name="widget_down">#A93633</color>
+    <color name="widget_gold">#785218</color>
+    <color name="widget_start">#F1EFF8FF</color>
+    <color name="widget_middle">#E4BCD4E7</color>
+    <color name="widget_end">#EFDFEDF9</color>
+    <color name="widget_edge">#B8FFFFFF</color>
+    <color name="widget_tile">#50FFFFFF</color>
+    <color name="widget_glow">#32FFFFFF</color>
+</resources>

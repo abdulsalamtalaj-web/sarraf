@@ -16,5 +16,6 @@ public class MorningReceiver extends BroadcastReceiver {
         MorningAlarm.schedule(context);
         RatesSyncWorker.ensureScheduled(context);
         RatesWidget.updateAll(context);
+        if (SarrafData.hasAnyWidget(context)) RatesSyncWorker.requestRefresh(context, false);
     }
 }

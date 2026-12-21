@@ -12,6 +12,17 @@ import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    static void colorBars(android.app.Activity activity, boolean night) {
+        android.view.Window window = activity.getWindow();
+        int color = Color.parseColor(night ? "#203E42" : "#B9CFDF");
+        window.getDecorView().setBackgroundColor(color);
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(android.os.Build.VERSION.SDK_INT >= 26 ? color : Color.parseColor("#203E42"));
+        androidx.core.view.WindowInsetsControllerCompat ctl = WindowCompat.getInsetsController(window, window.getDecorView());
+        ctl.setAppearanceLightStatusBars(!night);
+        ctl.setAppearanceLightNavigationBars(!night);
+    }
+
     private void handleUpdateIntent(android.content.Intent intent) {
         if (intent != null && intent.getBooleanExtra("openUpdate", false)) {
             SarrafData.prefs(this).edit().putBoolean("pendingOpenUpdate", true).apply();
@@ -34,12 +45,8 @@ public class MainActivity extends BridgeActivity {
 
         // أندرويد 15 (targetSdk 35) يفرض العرض من حافة لحافة: المحتوى بيصير تحت شريط الحالة وشريط التنقل.
         // نضيف هوامش بقدر الأشرطة (والكيبورد) حتى ما يتغطى شي، ونلوّن الخلفية بلون التطبيق.
-        getWindow().getDecorView().setBackgroundColor(Color.parseColor("#0A1410"));
-        androidx.core.view.WindowInsetsControllerCompat ctl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        if (ctl != null) {
-            ctl.setAppearanceLightStatusBars(false);
-            ctl.setAppearanceLightNavigationBars(false);
-        }
+        colorBars(this, (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+            == android.content.res.Configuration.UI_MODE_NIGHT_YES);
         View content = findViewById(android.R.id.content);
         ViewCompat.setOnApplyWindowInsetsListener(content, (v, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());

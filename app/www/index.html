@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0A1410" />
-  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#b9cfdf" />
+  <meta name="color-scheme" content="light dark" />
   <title>صرّاف</title>
   <link rel="preload" href="fonts/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="fonts/manrope-700.woff2" as="font" type="font/woff2" crossorigin />
@@ -16,7 +16,6 @@
     <div id="ptr" class="ptr" aria-hidden="true"><div class="ptr-spin"></div></div>
     <header class="top">
       <div class="brand">
-        <img src="img/logo-symbol.png" alt="" width="32" height="32" />
         <h1>صرّاف</h1>
         <button id="livePill" type="button" class="live press" title="اضغط للتحديث الآن"><i></i><span>محدّث</span></button>
       </div>
@@ -37,6 +36,22 @@
     </div>
 
     <main>
+      <section class="card quote enter" id="quote" aria-label="الدولار بالليرة السورية الجديدة" hidden>
+        <div class="quote-head">
+          <img src="img/flags/us.svg" width="27" height="27" alt="" />
+          <h2>الدولار الأمريكي</h2>
+          <button class="press" id="quoteRefresh" aria-label="تحديث الأسعار">
+            <span id="quoteTime"></span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+          </button>
+        </div>
+        <div class="quote-values">
+          <div>شراء<b class="num-font" dir="ltr" id="quoteBuy"></b></div>
+          <div>مبيع<b class="num-font" dir="ltr" id="quoteSell"></b></div>
+        </div>
+        <div class="quote-meta"><span>ليرة سورية جديدة</span><b dir="ltr" id="quoteChange"></b></div>
+        <div id="quotePlot" hidden></div>
+      </section>
       <!-- تبويب سريع -->
       <div class="seg tabs enter" role="tablist" aria-label="نوع التحويل">
         <button role="tab" data-tab="convert" class="press">محوّل العملات</button>
@@ -46,15 +61,22 @@
       <!-- ===== محوّل العملات ===== -->
       <section id="panel-convert" class="panel">
         <div class="card enter">
-          <label for="amount" class="lbl" id="amountLbl">المبلغ</label>
-          <input id="amount" class="amount num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="1" />
-          <div id="quickAmts" class="quick amt-quick" aria-label="مبالغ سريعة"></div>
-          <div id="srcChips" class="chips" role="radiogroup" aria-label="العملة المصدر"></div>
-          <div id="karatPick" class="seg small-seg" role="radiogroup" hidden></div>
-          <div class="seg mode" role="radiogroup" aria-label="نوع السعر">
-            <button data-mode="buy" class="press" role="radio">سعر الشراء</button>
-            <button data-mode="sell" class="press" role="radio">سعر المبيع</button>
+          <div class="amount-head">
+            <label for="amount" class="lbl" id="amountLbl">المبلغ</label>
+            <div class="seg mode" role="radiogroup" aria-label="نوع السعر">
+              <button data-mode="buy" class="press" role="radio">شراء</button>
+              <button data-mode="sell" class="press" role="radio">مبيع</button>
+            </div>
           </div>
+          <div class="amount-field">
+            <label class="currency-pick">
+              <span id="srcSymbol" aria-hidden="true"></span>
+              <select id="sourceCurrency" aria-label="العملة المصدر"></select>
+            </label>
+            <input id="amount" class="amount num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="1" />
+          </div>
+          <div id="karatPick" class="seg small-seg" role="radiogroup" hidden></div>
+          <div id="quickAmts" class="quick amt-quick" aria-label="مبالغ سريعة"></div>
         </div>
         <div id="results" class="card list-card enter" aria-live="polite"></div>
       </section>
@@ -187,6 +209,12 @@
 
       <p class="foot muted small">الأسعار تقريبية من السوق الموازية ولأغراض استرشادية فقط.</p>
     </main>
+    <nav class="dock" aria-label="التنقل السريع">
+      <button class="press" data-jump="top"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-7H9v7H3Z"/></svg>الرئيسية</button>
+      <button class="press" data-jump="convert"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 7h6M9 12h1m4 0h1m-6 5h1m4 0h1"/></svg>المحوّل</button>
+      <button class="press" data-jump="rates"><svg viewBox="0 0 24 24"><path d="M4 20V11m5 9V5m6 15v-7m5 7V3"/></svg>السوق</button>
+      <button class="press" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h7m5 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>الإعدادات</button>
+    </nav>
   </div>
 
   <!-- ================= الإعدادات ================= -->
@@ -198,6 +226,14 @@
     </header>
     <main>
       <section class="card set-links">
+        <label class="switch-row" style="margin:4px 8px">مظهر التطبيق
+          <select id="appearance" class="theme-choice">
+            <option value="system">حسب الجهاز</option>
+            <option value="day">أزرق ضبابي</option>
+            <option value="night">بترولي مطفّي</option>
+          </select>
+        </label>
+        <p class="muted small">الويدجت تتبع الوضع الفاتح أو الداكن للجهاز.</p>
         <button class="set-link press" data-go="order"><span class="ni">↕️</span><span class="sl-t">ترتيب العملات وإخفاؤها</span><span class="chev" aria-hidden="true">‹</span></button>
         <label class="switch-row" style="margin:4px 8px">
           <span>عرض زر فيديو الأسبوع العائم</span>

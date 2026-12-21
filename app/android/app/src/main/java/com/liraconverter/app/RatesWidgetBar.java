@@ -14,7 +14,7 @@ public class RatesWidgetBar extends AppWidgetProvider {
         SarrafData.runner(c).edit().putString("widgetOn", "true").apply();
         SarrafData.Snapshot s = SarrafData.latest(c);
         String arrow = s == null ? "" : s.usdDir > 0 ? "▲" : s.usdDir < 0 ? "▼" : "";
-        int arrowColor = s != null && s.usdDir < 0 ? 0xFFF87171 : 0xFF22C55E;
+        int arrowColor = c.getColor(s != null && s.usdDir < 0 ? R.color.widget_down : R.color.widget_up);
 
         String usdPair = (s == null || Double.isNaN(s.usdBuy)) ? "—"
             : SarrafData.fmt(s.usdBuy, 1) + "/" + SarrafData.fmt(s.usdSell, 1);
@@ -29,7 +29,7 @@ public class RatesWidgetBar extends AppWidgetProvider {
             v.setTextViewText(R.id.wb_try_pair, tryPair);
             v.setTextViewText(R.id.wb_gold_usd, s == null ? "—" : SarrafData.fmtUsd(s.g21Usd, 1));
             v.setTextViewText(R.id.wb_gold_syp, (s == null || Double.isNaN(s.g21Syp)) ? "بالدولار" : (SarrafData.fmt(s.g21Syp, 0) + " ل.س"));
-            v.setTextViewText(R.id.wb_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(s, true));
+            v.setTextViewText(R.id.wb_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(c, s, true));
 
             PendingIntent pi = RatesWidget.openApp(c, 7003);
             if (pi != null) v.setOnClickPendingIntent(R.id.wb_root, pi);
@@ -50,6 +50,7 @@ public class RatesWidgetBar extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         render(c, m, ids, false);
         RatesSyncWorker.ensureScheduled(c);
+        RatesSyncWorker.requestRefresh(c, false);
     }
 
     @Override

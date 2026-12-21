@@ -1,5 +1,6 @@
 // صرّاف 3.3 — منطق التطبيق: الأسعار، الذهب، التحويل، قديم⇄جديد، ترتيب العملات، الرسم البياني، المشاركة،
 // الإشعارات (أوقات + تغيّر السعر + سعر محدد)، الويدجت، القائمة، البطاقة الطبية، التحديث من GitHub
+import { priceTrace, setupDashboard } from './lib/dashboard.js';
 import { buildRates } from './lib/rates.js';
 import { normalizeDigits } from './lib/parser.js';
 import { SOCIAL_ICONS } from './lib/social-icons.js';
@@ -329,7 +330,10 @@ async function checkOnlineFast() {
 }
 
 // fetch مع مهلة صارمة (Promise.race + AbortController) حتى لا يتجمّد التطبيق إذا تجاهل CapacitorHttp إلغاء الطلب
-async function fetchWithTimeout(url, ms = 8500, extraOpts = {}) {
+async function fetchWithTimeout(url, ms = 8500, read = res => {
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}) {
   const ctl = new AbortController();
   let timerId = null;
   const timeoutP = new Promise((_, rej) => {
@@ -340,7 +344,8 @@ async function fetchWithTimeout(url, ms = 8500, extraOpts = {}) {
   });
   try {
     return await Promise.race([
-      fetch(url, { cache: 'no-store', ...extraOpts, signal: ctl.signal }),
+      // أبق المهلة فعالة حتى يكتمل جسم الرد، فقد يصل رأسه ثم ينقطع الاتصال.
+      fetch(url, { cache: 'no-store', signal: ctl.signal }).then(read),
       timeoutP,
     ]);
   } finally {
@@ -354,9 +359,7 @@ async function fetchFxCached() {
     return cached.rates;
   }
   try {
-    const res = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', 6000);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', 6000);
     if (j && j.rates) {
       store.set(LS.fxCache, { at: Date.now(), rates: j.rates });
       return j.rates;
@@ -372,9 +375,8 @@ class SuspectError extends Error { constructor(msg, rejected, fromWorker) { supe
 async function fetchFromWorker(url, manual = false) {
   // في التحديث التلقائي نستخدم نافذة 30 ثانية حتى يستفيد CDN/Cloudflare Edge من الكاش لمئات الآلاف من المستخدمين
   const tok = manual ? `_t=${Date.now()}` : `_b=${Math.floor(Date.now() / 30000)}`;
-  const res = await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + tok, 8000);
-  let d = null;
-  try { d = await res.json(); } catch { throw new Error('worker bad json ' + res.status); }
+  const { res, d } = await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + tok, 8000,
+    async res => ({ res, d: await res.json() }));
   if (d && d.rejected && !d.usd_syp) throw new SuspectError(d.error, d.rejected, true); // الـ Worker شغال بس السعر مشبوه
   if (!res.ok || !isValidRates(d)) throw new Error('worker ' + res.status);
   return d;
@@ -382,11 +384,10 @@ async function fetchFromWorker(url, manual = false) {
 async function fetchDirect(manual = false) {
   // في التحديث التلقائي نجمع الطلبات ضمن نافذة 30 ثانية؛ وفي السحب اليدوي كسر كاش فوري
   const tok = manual ? `_t=${Date.now()}` : `_b=${Math.floor(Date.now() / 30000)}`;
-  const page = async (ch) => {
-    const res = await fetchWithTimeout(`https://t.me/s/${encodeURIComponent(ch)}?${tok}`, 8500);
+  const page = ch => fetchWithTimeout(`https://t.me/s/${encodeURIComponent(ch)}?${tok}`, 8500, res => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
-  };
+  });
   const last = isValidRates(state.rates)
     ? { usd_syp: state.rates.usd_syp, post_time: state.rates.post_time, fetched: state.lastOkAt }
     : null;
@@ -411,6 +412,7 @@ async function syncFromBackground() {
     const curPost = Date.parse(state.rates?.post_time || '') || 0;
     const bgAt = Date.parse(bg.fetched || '') || 0;
     const curAt = Date.parse(state.lastOkAt || state.rates?.fetched || '') || 0;
+    if (bgPost < curPost || bgPost > Date.now() + 300000 || bg.stale_fallback) return false;
     const bgIsNewer = !state.rates
       || (bgPost > 0 && curPost > 0 ? (bgPost > curPost || (bgPost === curPost && bgAt > curAt)) : bgAt > curAt);
     if (bgIsNewer) {
@@ -441,9 +443,9 @@ const goldSig = (r) => JSON.stringify([r?.gold?.usd, r?.gold?.usd_buy, r?.gold?.
 let firstPaint = true, timer = null, lastAttemptAt = 0, lastDirectAt = 0, fetchSeq = 0, pendingManualRefresh = false, failStreak = 0;
 const nextDelay = () => {
   const base = state.via === 'worker' ? WORKER_REFRESH : DIRECT_REFRESH;
-  // تدرّج ذكي (exponential backoff) عند فشل الشبكة + تشتيت عشوائي (jitter ±15%) لمنع ضغط جماعي متزامن
+  // نوزّع المواعيد بين الأجهزة مع احترام الحد الأدنى للقراءة المباشرة كي لا تُفوَّت دورة كاملة.
   const mult = failStreak > 0 ? Math.min(4, Math.pow(1.6, failStreak)) : 1;
-  const jitter = 0.85 + Math.random() * 0.30;
+  const jitter = state.via === 'worker' ? 0.85 + Math.random() * 0.30 : 1 + Math.random() * 0.07;
   return Math.round(Math.min(10 * 60000, base * mult) * jitter);
 };
 function scheduleNext() { clearTimeout(timer); timer = setTimeout(() => { if (!document.hidden) refresh(); else scheduleNext(); }, nextDelay()); }
@@ -454,19 +456,22 @@ async function refresh({ manual = false, force = false } = {}) {
     if (manual || force) pendingManualRefresh = true;
     return;
   }
+  state.loading = true;
   const hasNet = await checkOnlineFast();
   if (!hasNet) {
+    state.loading = pendingManualRefresh = false;
     state.online = false;
     $('ptr').classList.remove('loading', 'pull');
     $('ptr').style.transform = '';
     renderStatus();
-    if (manual) toast('لا يوجد اتصال بالإنترنت — معروضة آخر أسعار محفوظة');
+    if (!state.rates) renderResults(false);
+    if (manual) toast(state.rates ? 'لا يوجد اتصال بالإنترنت — معروضة آخر أسعار محفوظة' : 'لا يوجد اتصال بالإنترنت');
     firstPaint = false;
     scheduleNext();
     return;
   }
 
-  state.loading = true;
+  $('quoteRefresh').classList.add('busy');
   const seq = ++fetchSeq;
   lastAttemptAt = Date.now();
   $('ptr').classList.add('loading');
@@ -489,6 +494,12 @@ async function refresh({ manual = false, force = false } = {}) {
     if (seq !== fetchSeq) return; // تجاهل أي استجابة قديمة وصلت متأخرة بعد طلب أحدث
     if (!isValidRates(data)) throw new Error('invalid rates payload');
 
+    if ((Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time)
+        || Date.parse(data.post_time) > Date.now() + 300000) {
+      if (manual) toast('تعذّر اعتماد توقيت النشرة الواردة');
+      return;
+    }
+    if (Date.parse(data.gold?.post_time) < Date.parse(state.rates?.gold?.post_time)) data.gold = state.rates.gold;
     if (state.rates && !sameRates(state.rates, data)) {
       state.prev = state.rates; store.set(LS.prev, state.prev); changed = true;
     }
@@ -503,12 +514,12 @@ async function refresh({ manual = false, force = false } = {}) {
     }
     state.rates = data;
     state.suspect = null;
-    state.lastOkAt = new Date().toISOString();
+    state.lastOkAt = data.stale_fallback && data.fetched ? data.fetched : new Date().toISOString();
     state.online = true;
     failStreak = 0;
     store.set(LS.rates, data);
     store.set(LS.okAt, state.lastOkAt);
-    recordHistory(data);
+    if (!data.stale_fallback) recordHistory(data);
     afterNewRates(data);
     // حفظ النشرة السليمة في كاش الخلفية لتوحيد المصدر بين التطبيق والويدجت وتطهير أي كاش قديم
     P('SarrafNative')?.syncRatesToBg?.({ ratesJson: JSON.stringify(data) }).catch(() => {});
@@ -518,6 +529,7 @@ async function refresh({ manual = false, force = false } = {}) {
     else { state.online = false; failStreak = Math.min(failStreak + 1, 6); }
   } finally {
     state.loading = false;
+    $('quoteRefresh').classList.remove('busy');
     $('ptr').classList.remove('loading', 'pull');
     $('ptr').style.transform = '';
     render(!firstPaint);
@@ -552,7 +564,7 @@ function afterNewRates(r) {
     g21: goldSyp(r, '21', m) ?? NaN,
     goldLocal: !!(g && (g.is_local ?? !g.estimated)),
     goldOn: goldOn(),
-    at: Date.now(),
+    at: Date.parse(r.fetched) || Date.now(),
     postAt: r.post_time ? Date.parse(r.post_time) || 0 : 0,
   }).catch(() => {});
   if (notifySettings().enabled) N.setMorning({ body: morningText(r) }).catch(() => {});
@@ -577,7 +589,7 @@ async function loadRemoteHistory() {
   const url = workerPath('/history');
   if (!url || !(await checkOnlineFast())) return;
   try {
-    const d = await (await fetchWithTimeout(url + '?days=30', 6000)).json();
+    const d = await fetchWithTimeout(url + '?days=30', 6000);
     if (Array.isArray(d.points)) { state.remoteHist = d.points; renderChart(); }
   } catch { /* نكمل بالسجل المحلي */ }
 }
@@ -601,8 +613,11 @@ const goldOn = () => isOn('GOLD');
 function renderChips() {
   const list = [...availableCurrencies(), ...(goldOn() ? [GOLD_SRC] : [])];
   if (list.length && !list.find((c) => c.id === state.src)) { state.src = list[0].id; store.set(LS.src, state.src); }
-  $('srcChips').innerHTML = list.map((c) =>
-    `<button class="chip press fam-${c.fam}" role="radio" data-id="${c.id}" aria-checked="${c.id === state.src}"><span class="dot">${flagHtml(c.flag)}</span>${c.name}</button>`).join('');
+  const picker = $('sourceCurrency');
+  picker.innerHTML = list.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+  picker.value = state.src;
+  const src = list.find(c => c.id === state.src);
+  $('srcSymbol').textContent = src?.id === 'SYP_OLD' ? 'ل.س قديمة' : src?.id === 'SYP' ? 'ل.س جديدة' : src?.id === 'GOLD' ? 'ذهب' : src?.id || '—';
   const kp = $('karatPick');
   kp.hidden = state.src !== 'GOLD';
   kp.innerHTML = GOLD_ITEMS.map((g) => `<button class="press" role="radio" data-k="${g.k}" aria-checked="${g.k === state.karat}">${g.k === 'lira' ? 'ليرة ذهب' : 'عيار ' + g.k}</button>`).join('');
@@ -618,7 +633,10 @@ function srcRate(r) {
 
 function renderResults(animate) {
   const r = state.rates, box = $('results');
-  if (!r) { box.innerHTML = `<div class="row"><span class="muted">عم نجيب الأسعار لأول مرة… لازم يكون في نت.</span></div>`; return; }
+  if (!r) {
+    box.textContent = state.online ? 'عم نجيب الأسعار لأول مرة…' : 'لا توجد أسعار محفوظة. اضغط للتحديث عند عودة الاتصال.';
+    return;
+  }
   const amount = parseAmount($('amount').value), sr = srcRate(r);
   const rows = availableCurrencies().filter((c) => c.id !== state.src).map((c) => {
     const tr = c.rate(r, state.mode), v = sr && tr ? (amount * sr) / tr : null;
@@ -843,12 +861,30 @@ function chartSeries() {
   }));
   return { pts, remote };
 }
+function renderQuote() {
+  const r = state.rates;
+  $('quote').hidden = !r || !isOn('USD');
+  if ($('quote').hidden) return;
+  $('quoteBuy').textContent = fmtNum(r.usd_syp.buy, 2, 2);
+  $('quoteSell').textContent = fmtNum(r.usd_syp.sell, 2, 2);
+  const plot = $('quotePlot'), delta = $('quoteChange');
+  const trace = priceTrace(store.get(LS.hist, []), r.usd_syp.buy, Date.parse(state.lastOkAt || r.fetched));
+  plot.hidden = !trace;
+  delta.hidden = !trace;
+  if (!trace) return;
+  const { change, d } = trace;
+  delta.className = change > 0 ? 'up' : change < 0 ? 'down' : '';
+  delta.textContent = (change > 0 ? '▲ +' : change < 0 ? '▼ ' : '') + change.toFixed(2) + '%';
+  plot.innerHTML = `<svg role="img" aria-label="تغيّر الشراء منذ أول قراءة متاحة خلال آخر ٢٤ ساعة" viewBox="0 0 320 50" direction="ltr">
+    <defs><linearGradient id="trace" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".26"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+    <path fill="url(#trace)" d="${d} L316 50 H4 Z"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
 function renderChart() {
   document.querySelectorAll('#chartWhat [data-what]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.what === state.chartWhat)));
   document.querySelectorAll('#chartRange [data-days]').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.days === state.chartDays)));
   const { pts, remote } = chartSeries();
   const isUsd = state.chartWhat === 'usd';
-  const svg = lineChart(pts, { color: isUsd ? '#3B82F6' : '#F5C542', dec: isUsd ? 2 : 0, id: state.chartWhat });
+  const svg = lineChart(pts, { color: isUsd ? 'var(--usd)' : 'var(--gold)', dec: isUsd ? 2 : 0, id: state.chartWhat });
   const box = $('chart'), chg = $('chartChange');
   // بدون بيانات كفاية البطاقة كلها مخفية (ما منعرض بطاقة فاضية ما إلها عمل)
   $('chartCard').hidden = !svg;
@@ -870,7 +906,8 @@ function renderStatus() {
   const b = $('staleBanner'), live = $('livePill');
   const okAge = state.lastOkAt ? (Date.now() - new Date(state.lastOkAt)) / 60000 : Infinity;
   const postAgeH = state.rates?.post_time ? (Date.now() - Date.parse(state.rates.post_time)) / 3600e3 : Infinity;
-  const staleLimit = Math.max(CFG.STALE_MINUTES, (nextDelay() / 60000) * 2);
+  const staleLimit = CFG.STALE_MINUTES;
+  $('quoteTime').textContent = state.rates?.post_time ? 'نشرة ' + ago(state.rates.post_time) : 'تحديث';
   let msg = '';
   if (state.suspect) {
     const s = state.suspect[0];
@@ -878,20 +915,20 @@ function renderStatus() {
   } else if (!state.online && state.rates) msg = `⚠️ بلا إنترنت — معروضة آخر أسعار محفوظة (${ago(state.lastOkAt)}).`;
   else if (!state.online) msg = '⚠️ ما في اتصال بالإنترنت ولا في أسعار محفوظة لسا.';
   else if (state.rates?.stale_fallback) msg = `⚠️ الخادم يعرض آخر نشرة موثوقة محفوظة (${ago(state.rates.post_time || state.lastOkAt)}) بسبب تعذّر المصادر حالياً.`;
-  else if (okAge > staleLimit) msg = `⚠️ الأسعار ما تحدّثت على جهازك ${ago(state.lastOkAt)} — اسحب لتحت للتحديث.`;
-  else if (postAgeH >= 12) msg = `⚠️ متصل، لكن آخر نشرة أسعار منشورة ${ago(state.rates.post_time)} — انتبه لتوقيت النشرة.`;
+  else if (state.rates && okAge > staleLimit) msg = `⚠️ الأسعار ما تحدّثت على جهازك ${ago(state.lastOkAt)} — اسحب لتحت للتحديث.`;
+  else if (state.rates && postAgeH >= 12) msg = `⚠️ متصل، لكن آخر نشرة أسعار منشورة ${ago(state.rates.post_time)} — انتبه لتوقيت النشرة.`;
   b.hidden = !msg;
   b.textContent = msg;
 
   // فصل واضح بين "متصل بالإنترنت" وبين "النشرة حديثة"
-  const connected = state.online && okAge <= staleLimit;
-  const bulletinOld = connected && postAgeH >= 4;
+  const connected = state.online;
+  const bulletinOld = connected && (postAgeH >= 4 || okAge > staleLimit || !!state.rates?.stale_fallback || !!state.suspect);
   live.classList.toggle('off', !connected);
   live.classList.toggle('warn', bulletinOld);
-  live.querySelector('span').textContent = !connected ? 'بلا نت' : bulletinOld ? 'نشرة قديمة' : 'محدّث';
+  live.querySelector('span').textContent = !connected ? 'بلا نت' : !state.rates ? 'بانتظار السعر' : bulletinOld ? 'آخر سعر محفوظ' : 'محدّث';
 }
 
-function render(animate = false) { renderTabs(); renderChips(); renderResults(animate); renderRates(animate); renderGold(animate); renderChart(); renderStatus(); }
+function render(animate = false) { renderQuote(); renderTabs(); renderChips(); renderResults(animate); renderRates(animate); renderGold(animate); renderChart(); renderStatus(); }
 
 // وميض الصف الذي تغيّر سعره (أخضر للارتفاع، أحمر للانخفاض)
 function flashChanged() {
@@ -1042,7 +1079,7 @@ async function checkApkUpdate(manual = false) {
   apkChecking = true;
   try {
     const q = manual ? Date.now() : Math.floor(Date.now() / 900000);
-    const v = await (await fetchWithTimeout(CFG.VERSION_URL + '?t=' + q, 6000)).json();
+    const v = await fetchWithTimeout(CFG.VERSION_URL + '?t=' + q, 6000);
     store.set(LS.lastUpdAt, Date.now());
     const mine = await myVersionCode();
     if (!v || !(v.versionCode > mine) || !v.apkUrl) { if (manual) toast('عندك آخر نسخة ✓'); return; }
@@ -1118,7 +1155,7 @@ async function checkUpdates() {
   if (!url || updateChecking || !(await checkOnlineFast())) return;
   updateChecking = true;
   try {
-    const u = await (await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), 6000)).json();
+    const u = await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), 6000);
     if (u.config) store.set(LS.remote, u.config); // إعدادات عن بعد (القنوات) بدون تحديث التطبيق
     const N = P('SarrafNative');
     if (!N) return;
@@ -1431,7 +1468,7 @@ async function loadTip() {
   if (store.get(LS.wvCache) && Date.now() - lastTip < 30 * 60000) return;
   if (!(await checkOnlineFast())) return;
   try {
-    const c = await (await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + 't=' + Math.floor(Date.now() / 300000), 6000)).json();
+    const c = await fetchWithTimeout(url + (url.includes('?') ? '&' : '?') + 't=' + Math.floor(Date.now() / 300000), 6000);
     store.set(LS.lastTipAt, Date.now());
     const wv = c && c.weekly_video;
     if (wv && wv.url && /^https?:\/\//i.test(wv.url)) {
@@ -1481,7 +1518,7 @@ async function pushRunnerSettings(force = true) {
     enabled: n.enabled, time: n.times[0], times: n.times, apiUrl: apiUrl(), channels: channels(),
     goldChannels: CFG.GOLD_CHANNELS || '', goldApi: '', contentUrl: contentUrl(),
     goldCur: state.goldCur, oldPerNew: RATIO, mode: state.mode, alert: alertSettings(),
-    change: changeSettings(), order: enabledIds(), bgRefresh: true,
+    change: changeSettings(), order: enabledIds(), bgRefresh: false, nativeWidgets: true,
   };
   const sig = JSON.stringify(payload);
   if (!force && store.get(LS.runnerSig) === sig) return;
@@ -1734,6 +1771,8 @@ async function saveAlert(patch) {
 
 // ================= الأحداث =================
 function init() {
+  setupDashboard(store, night => P('SarrafNative')?.setAppearance?.({ night }).catch(() => {}));
+  $('quoteRefresh').onclick = () => refresh({ manual: true });
   // دخول البطاقات بالتتابع (60ms بين كل وحدة)
   if (!reduceMotion && Element.prototype.animate) {
     document.querySelectorAll('#view-main .enter').forEach((el, i) => {
@@ -1754,7 +1793,19 @@ function init() {
     const n = normalizeDigits(amt.value).replace(/[^\d.,]/g, '');
     if (n !== amt.value) amt.value = n;
     store.set(LS.amount, amt.value);
-    renderResults(false);
+    // Only the numbers change while typing. Keep the flags and gold selector mounted.
+    const rates = state.rates;
+    if (!rates) return;
+    const source = srcRate(rates), amount = parseAmount(amt.value);
+    for (const row of $('results').querySelectorAll('[data-row]')) {
+      const id = row.dataset.row;
+      const target = id === 'GOLD' ? goldSyp(rates, state.resKarat, state.mode)
+        : CURRENCIES.find(c => c.id === id)?.rate(rates, state.mode);
+      const el = row.querySelector('.val');
+      const v = source && target ? amount * source / target : null;
+      el.dataset.v = v ?? '';
+      setNum(el, el.dataset.k, v, Number(el.dataset.dec), false);
+    }
   });
   amt.addEventListener('focus', () => amt.select());
   $('quickAmts').innerHTML = (CFG.QUICK_AMOUNTS || []).map((v) => `<button class="press" data-v="${v}">${fmtNum(v, 0)}</button>`).join('');
@@ -1767,9 +1818,9 @@ function init() {
     const b = e.target.closest('[data-tab]'); if (!b) return;
     state.tab = b.dataset.tab; store.set(LS.tab, state.tab); renderTabs();
   });
-  $('srcChips').addEventListener('click', (e) => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    state.src = b.dataset.id; store.set(LS.src, state.src);
+  $('sourceCurrency').addEventListener('change', (e) => {
+    state.src = e.target.value;
+    store.set(LS.src, state.src);
     renderChips(); renderResults(false);
   });
   $('karatPick').addEventListener('click', (e) => {

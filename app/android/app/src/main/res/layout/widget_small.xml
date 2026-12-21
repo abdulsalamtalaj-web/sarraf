@@ -1,125 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- ويدجت 2×1 احترافية: الدولار مقابل السوري (شراء ومبيع + سهم + تحديث فوري) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/ws_root"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:layoutDirection="rtl"
-    android:gravity="center_vertical"
-    android:paddingStart="12dp"
-    android:paddingEnd="10dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="8dp"
-    android:background="@drawable/widget_bg">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <ImageView
-            android:layout_width="4dp"
-            android:layout_height="14dp"
-            android:src="@drawable/widget_bar_usd"
-            android:contentDescription="@null" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="6dp"
-            android:text="الدولار · سوري"
-            android:textColor="#D5E0DA"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/ws_arrow"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/ws_refresh"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:gravity="center"
-            android:background="@drawable/widget_btn_refresh"
-            android:text="↻"
-            android:textColor="#F5C542"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+    android:id="@+id/ws_root" android:background="@drawable/widget_bg"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layoutDirection="rtl" android:orientation="vertical"
+    android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="3dp" android:paddingBottom="3dp">
+    <LinearLayout style="@style/MarketRow" android:layout_weight="1.15">
+        <TextView style="@style/MarketCell.Title" android:text="الدولار"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/ws_arrow" android:layout_weight="0.36"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/ws_time" android:layout_weight="0.9"/>
+        <TextView style="@style/MarketRefresh" android:id="@+id/ws_refresh"/>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="2dp">
-
-        <TextView
-            android:id="@+id/ws_buy"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="—"
-            android:textDirection="ltr"
-            android:gravity="right|center_vertical"
-            android:textColor="#EEF4F0"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:maxLines="1" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text=" / "
-            android:textColor="#6B7E74"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/ws_sell"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="—"
-            android:textDirection="ltr"
-            android:gravity="left|center_vertical"
-            android:textColor="#A7BDB2"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:maxLines="1" />
+    <LinearLayout style="@style/MarketRow" android:layout_weight="0.75">
+        <TextView style="@style/MarketCell.Label" android:text="شراء"/>
+        <TextView style="@style/MarketCell.Label" android:text="مبيع"/>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="شراء / مبيع"
-            android:textColor="#7D9187"
-            android:textSize="10sp"
-            android:maxLines="1" />
-
-        <TextView
-            android:id="@+id/ws_time"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="—"
-            android:textColor="#94A89E"
-            android:textSize="10sp"
-            android:maxLines="1" />
+    <LinearLayout style="@style/MarketRow" android:layout_weight="1.1">
+        <TextView style="@style/MarketCell" android:id="@+id/ws_buy" android:autoSizeMaxTextSize="22sp"/>
+        <TextView style="@style/MarketCell" android:id="@+id/ws_sell" android:autoSizeMaxTextSize="22sp"/>
     </LinearLayout>
 </LinearLayout>

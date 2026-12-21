@@ -14,7 +14,7 @@ public class RatesWidgetSmall extends AppWidgetProvider {
         SarrafData.runner(c).edit().putString("widgetOn", "true").apply();
         SarrafData.Snapshot s = SarrafData.latest(c);
         String arrow = s == null ? "" : s.usdDir > 0 ? "▲" : s.usdDir < 0 ? "▼" : "";
-        int arrowColor = s != null && s.usdDir < 0 ? 0xFFF87171 : 0xFF22C55E;
+        int arrowColor = c.getColor(s != null && s.usdDir < 0 ? R.color.widget_down : R.color.widget_up);
 
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_small);
@@ -22,7 +22,7 @@ public class RatesWidgetSmall extends AppWidgetProvider {
             v.setTextViewText(R.id.ws_sell, s == null ? "—" : SarrafData.fmt(s.usdSell, 2));
             v.setTextViewText(R.id.ws_arrow, arrow);
             v.setTextColor(R.id.ws_arrow, arrowColor);
-            v.setTextViewText(R.id.ws_time, refreshing ? "تحديث…" : SarrafData.widgetTimeLabel(s, true));
+            v.setTextViewText(R.id.ws_time, refreshing ? "تحديث…" : SarrafData.widgetTimeLabel(c, s, true));
 
             PendingIntent pi = RatesWidget.openApp(c, 7002);
             if (pi != null) v.setOnClickPendingIntent(R.id.ws_root, pi);
@@ -43,6 +43,7 @@ public class RatesWidgetSmall extends AppWidgetProvider {
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         render(c, m, ids, false);
         RatesSyncWorker.ensureScheduled(c);
+        RatesSyncWorker.requestRefresh(c, false);
     }
 
     @Override

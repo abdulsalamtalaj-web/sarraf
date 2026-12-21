@@ -73,6 +73,15 @@ public final class SarrafData {
         } catch (Exception e) { return null; }
     }
 
+    public static synchronized boolean saveLatest(Context c, JSONObject fresh) {
+        if (!isSaneRates(fresh) || fresh.optBoolean("stale_fallback")) return false;
+        JSONObject last = runnerJson(c, "lastRates");
+        long previous = isSaneRates(last) ? parseIso(last.optString("post_time")) : 0;
+        if (!RatePolicy.acceptPost(previous, parseIso(fresh.optString("post_time")), System.currentTimeMillis())) return false;
+        runner(c).edit().putString("lastRates", fresh.toString()).apply();
+        return true;
+    }
+
     public static JSONObject appJson(Context c, String key) {
         try {
             String s = prefs(c).getString(key, null);
@@ -236,17 +245,22 @@ public final class SarrafData {
 
     public static String timeOf(long ms) {
         if (ms <= 0) return "—";
-        SimpleDateFormat f = new SimpleDateFormat("h:mm", Locale.US);
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.US);
         f.setTimeZone(DAMASCUS);
         return f.format(new Date(ms));
     }
 
-    public static String widgetTimeLabel(Snapshot s, boolean compact) {
-        if (s == null) return compact ? "—" : "اضغط ↻ للتحديث";
+    public static String widgetTimeLabel(Context c, Snapshot s, boolean compact) {
+        boolean failed = prefs(c).getLong("failedAt", 0) > (s == null ? 0 : s.at);
+        if (s == null) {
+            if (failed) return compact ? "تعذّر" : "تعذّر التحديث";
+            return compact ? "—" : "اضغط ↻ للتحديث";
+        }
         long ref = s.postAt > 0 ? s.postAt : s.at;
         if (ref <= 0) return "—";
         long ageH = (System.currentTimeMillis() - ref) / 3600_000L;
-        if (ageH >= 12) return compact ? ("قديم " + ageH + "س") : ("نشرة قديمة · " + timeOf(ref));
+        if (ageH >= 4) return compact ? ("قديم " + ageH + "س") : ("نشرة قديمة · " + timeOf(ref));
+        if (failed) return compact ? "تعذّر" : "تعذّر التحديث · " + timeOf(ref);
         return compact ? timeOf(ref) : ((s.postAt > 0 ? "نشرة " : "تحديث ") + timeOf(ref));
     }
 }
