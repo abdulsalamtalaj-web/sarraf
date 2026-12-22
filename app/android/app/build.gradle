@@ -3,6 +3,7 @@ apply plugin: 'com.android.application'
 android {
     namespace "com.liraconverter.app"
     compileSdk rootProject.ext.compileSdkVersion
+    testOptions.unitTests.includeAndroidResources = true
     defaultConfig {
         applicationId "com.liraconverter.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -62,6 +63,7 @@ dependencies {
     implementation "androidx.work:work-runtime:2.9.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"
+    testImplementation 'org.robolectric:robolectric:4.14.1'
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

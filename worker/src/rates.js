@@ -12,7 +12,6 @@ export const JUMP_LIMIT = 0.10;      // رفض أي قفزة أكبر من 10% �
 export const JUMP_MAX_AGE_MS = 48 * 3600 * 1000; // لا يُرفض السعر الحقيقي إذا كان السعر المحفوظ أقدم من 48 ساعة
 export const CONFIRM_LIMIT = 0.02;   // ...إلا إذا أكدها مصدر آخر بفرق أقل من 2%
 export const DISAGREE_LIMIT = 0.02;  // فرق أكبر من 2% بين القناتين = تنبيه "المصادر مختلفة"
-export const FRESH_ADVANTAGE_MS = 15 * 60 * 1000; // المصدر الأحدث بأكثر من 15 دقيقة يتقدّم على الأقدم
 // عملات الحوالات: محسوبة من السعر العالمي × دولار السوق
 export const REMIT = ['SAR', 'AED', 'KWD', 'JOD'];
 const OZ_GRAMS = 31.1034768;
@@ -91,12 +90,12 @@ export async function buildRates(channels, fetchPage, fetchFx, opts = {}) {
       : { channel, kind, ok, error }
   ));
 
-  // ترتيب حسب الأولوية والحداثة: الاعتماد اليدوي أولاً، وإلا الأحدث بأكثر من 15 دقيقة يتقدّم على الأقدم
-  const good = results.filter((r) => r.ok).sort((a, b) => {
+  // ترتيب حسب الأولوية والحداثة: الاعتماد اليدوي أولاً، وإلا الأحدث ثم ترتيب القنوات عند تساوي توقيت النشرة
+  const good = results.filter((r) => r.ok && tsOf(r.data.post_time) <= Date.now() + 300000).sort((a, b) => {
     if (a.kind === 'manual' && b.kind !== 'manual') return -1;
     if (b.kind === 'manual' && a.kind !== 'manual') return 1;
     const ta = tsOf(a.data.post_time), tb = tsOf(b.data.post_time);
-    if (ta && tb && Math.abs(ta - tb) > FRESH_ADVANTAGE_MS) return tb - ta;
+    if (ta && tb && ta !== tb) return tb - ta;
     if (ta && !tb) return -1;
     if (tb && !ta) return 1;
     return a.priority - b.priority;

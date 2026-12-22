@@ -175,6 +175,9 @@ public class SarrafNativePlugin extends Plugin {
         r.put("notificationsEnabled", NotificationManagerCompat.from(c).areNotificationsEnabled());
         r.put("sdk", Build.VERSION.SDK_INT);
         r.put("manufacturer", Build.MANUFACTURER);
+        r.put("widgets", SarrafData.hasAnyWidget(c));
+        r.put("widgetCheckAt", SarrafData.prefs(c).getLong("widgetCheckAt", 0));
+        r.put("widgetFailed", SarrafData.prefs(c).getLong("failedAt", 0) > 0);
         long next = MorningAlarm.nextTrigger(c, System.currentTimeMillis());
         r.put("nextAt", next);
         call.resolve(r);

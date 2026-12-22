@@ -1,3 +1,5 @@
+import { setupActivity } from './lib/activity.js';
+import { liveFeed } from './lib/live.js';
 // صرّاف 3.3 — منطق التطبيق: الأسعار، الذهب، التحويل، قديم⇄جديد، ترتيب العملات، الرسم البياني، المشاركة،
 // الإشعارات (أوقات + تغيّر السعر + سعر محدد)، الويدجت، القائمة، البطاقة الطبية، التحديث من GitHub
 import { priceTrace, setupDashboard } from './lib/dashboard.js';
@@ -448,7 +450,74 @@ const nextDelay = () => {
   const jitter = state.via === 'worker' ? 0.85 + Math.random() * 0.30 : 1 + Math.random() * 0.07;
   return Math.round(Math.min(10 * 60000, base * mult) * jitter);
 };
-function scheduleNext() { clearTimeout(timer); timer = setTimeout(() => { if (!document.hidden) refresh(); else scheduleNext(); }, nextDelay()); }
+function scheduleNext() { clearTimeout(timer); timer = setTimeout(() => { if (!document.hidden && !feed.fresh()) refresh(); else scheduleNext(); }, nextDelay()); }
+
+function applyQuote(data, manual, streaming) {
+    let changed = false;
+    if (!isValidRates(data)) return null;
+
+    if ((Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time)
+        || Date.parse(data.post_time) > Date.now() + 300000) {
+      if (manual) toast('تعذّر اعتماد توقيت النشرة الواردة');
+      return null;
+    }
+    if (Date.parse(data.gold?.post_time) < Date.parse(state.rates?.gold?.post_time)) data.gold = state.rates.gold;
+    if (state.rates && !sameRates(state.rates, data)) {
+      state.prev = state.rates; store.set(LS.prev, state.prev); changed = true;
+    }
+    if (!data.gold && state.rates?.gold && state.rates.gold.source !== 'gold-api') {
+      data.gold = state.rates.gold;
+    }
+    if (!data.remit && state.rates?.remit) {
+      data.remit = recalcRemit(state.rates.remit, data.usd_syp);
+    }
+    if (state.rates?.gold && data.gold && goldSig(state.rates) !== goldSig(data)) {
+      state.prevG = state.rates; store.set(LS.prevG, state.prevG); changed = true;
+    }
+    state.rates = data;
+    state.suspect = null;
+    state.lastOkAt = (streaming || data.stale_fallback) && data.fetched ? data.fetched : new Date().toISOString();
+    state.online = true;
+    failStreak = 0;
+    store.set(LS.rates, data);
+    store.set(LS.okAt, state.lastOkAt);
+    if (!data.stale_fallback) recordHistory(data);
+    afterNewRates(data);
+    // حفظ النشرة السليمة في كاش الخلفية لتوحيد المصدر بين التطبيق والويدجت وتطهير أي كاش قديم
+    P('SarrafNative')?.syncRatesToBg?.({ ratesJson: JSON.stringify(data) }).catch(() => {});
+    return changed;
+}
+
+const feed = liveFeed({
+  endpoint: CFG.LIVE_URL,
+  enabled: () => isNative && !apiUrl() && channels().join(',') === CFG.CHANNELS.join(','),
+  accept(data) {
+    if (data.parser_v !== 2 || data.stale_fallback || !Number.isFinite(Date.parse(data.post_time))) return false;
+    const changed = applyQuote(data, false, true);
+    if (changed === null) return false;
+    state.via = 'live';
+    lastAttemptAt = Date.now();
+    render(!firstPaint);
+    if (changed) flashChanged();
+    firstPaint = false;
+    scheduleNext();
+    return true;
+  },
+  check(packet) {
+    if (!state.rates || packet.post_time !== state.rates.post_time) return false;
+    state.lastOkAt = packet.checked;
+    store.set(LS.okAt, packet.checked);
+    state.online = true;
+    renderStatus();
+    return true;
+  },
+  fallback() {
+    if (!state.loading && (!lastAttemptAt || Date.now() - lastAttemptAt > 120000)) refresh({ force: true });
+  },
+});
+function startPrices() {
+  if (!feed.start()) refresh({ force: true });
+}
 
 async function refresh({ manual = false, force = false } = {}) {
   if (state.loading) {
@@ -491,39 +560,11 @@ async function refresh({ manual = false, force = false } = {}) {
       state.via = 'direct';
       data = await fetchDirect(manual);
     }
-    if (seq !== fetchSeq) return; // تجاهل أي استجابة قديمة وصلت متأخرة بعد طلب أحدث
-    if (!isValidRates(data)) throw new Error('invalid rates payload');
-
-    if ((Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time)
-        || Date.parse(data.post_time) > Date.now() + 300000) {
-      if (manual) toast('تعذّر اعتماد توقيت النشرة الواردة');
-      return;
-    }
-    if (Date.parse(data.gold?.post_time) < Date.parse(state.rates?.gold?.post_time)) data.gold = state.rates.gold;
-    if (state.rates && !sameRates(state.rates, data)) {
-      state.prev = state.rates; store.set(LS.prev, state.prev); changed = true;
-    }
-    if (!data.gold && state.rates?.gold && state.rates.gold.source !== 'gold-api') {
-      data.gold = state.rates.gold;
-    }
-    if (!data.remit && state.rates?.remit) {
-      data.remit = recalcRemit(state.rates.remit, data.usd_syp);
-    }
-    if (state.rates?.gold && data.gold && goldSig(state.rates) !== goldSig(data)) {
-      state.prevG = state.rates; store.set(LS.prevG, state.prevG); changed = true;
-    }
-    state.rates = data;
-    state.suspect = null;
-    state.lastOkAt = data.stale_fallback && data.fetched ? data.fetched : new Date().toISOString();
-    state.online = true;
-    failStreak = 0;
-    store.set(LS.rates, data);
-    store.set(LS.okAt, state.lastOkAt);
-    if (!data.stale_fallback) recordHistory(data);
-    afterNewRates(data);
-    // حفظ النشرة السليمة في كاش الخلفية لتوحيد المصدر بين التطبيق والويدجت وتطهير أي كاش قديم
-    P('SarrafNative')?.syncRatesToBg?.({ ratesJson: JSON.stringify(data) }).catch(() => {});
+    if (seq !== fetchSeq || (!manual && feed.fresh())) return; // تجاهل أي استجابة قديمة وصلت متأخرة بعد طلب أحدث
+    const result = applyQuote(data, manual, false);
+    if (result !== null) changed = result;
   } catch (e) {
+    if (feed.fresh()) return;
     console.warn('refresh failed', e);
     if (e instanceof SuspectError) { state.suspect = e.rejected; state.online = true; }
     else { state.online = false; failStreak = Math.min(failStreak + 1, 6); }
@@ -721,7 +762,7 @@ function renderRates(animate) {
   if (r.source) bits.push(`المصدر المختار: ${r.source_kind === 'telegram' || !r.source_kind ? 't.me/' + r.source : r.source}`);
   if (r.city) bits.push(CITY_AR[r.city] || r.city);
   if (r.confirmed_by) bits.push(`مؤكد من ${r.confirmed_by}`);
-  bits.push(state.via === 'worker' ? 'عبر خادم صرّاف المركزي' : 'قراءة مباشرة');
+  bits.push(state.via === 'live' ? 'بث صرّاف' : state.via === 'worker' ? 'عبر خادم صرّاف المركزي' : 'قراءة مباشرة');
   $('sourceLine').textContent = bits.join(' · ');
   const sc = $('sourcesCompare');
   if (sc && Array.isArray(r.sources_tried) && r.sources_tried.length) {
@@ -1571,11 +1612,19 @@ function setupNotifyPrompt() {
 async function checkBackground() {
   const box = $('bgWarn'), N = P('SarrafNative');
   box.hidden = true;
-  if (!N || !(notifySettings().enabled || alertSettings().enabled || changeSettings().enabled)) return;
+  const widgetStatus = $('widgetStatus');
+  widgetStatus.hidden = true;
+  if (!N) return;
   let s;
   try { s = await N.status(); } catch { return; }
+  const morning = notifySettings().enabled;
+  if (s.widgets) {
+    widgetStatus.hidden = false;
+    const check = s.widgetCheckAt ? (s.widgetFailed ? 'تعذّر آخر فحص ' : 'آخر فحص ') + ago(s.widgetCheckAt) : 'بانتظار أول فحص بالخلفية';
+    widgetStatus.textContent = 'الويدجت · ' + check + '. الفحص كل 15 دقيقة تقريباً وقد يؤخّره أندرويد.';
+  } else if (!(morning || alertSettings().enabled || changeSettings().enabled)) return;
   const problems = [];
-  if (!s.exact) problems.push('صلاحية "المنبّهات والتذكيرات" مسكّرة، فالإشعار الصباحي ممكن يتأخر كم دقيقة.');
+  if (morning && !s.exact) problems.push('صلاحية "المنبّهات والتذكيرات" مسكّرة، فالإشعار الصباحي ممكن يتأخر كم دقيقة.');
   if (s.backgroundRestricted) problems.push('النظام مانع التطبيق يشتغل بالخلفية، فتنبيه السعر وتحديث الويدجت ما رح يشتغلوا.');
   else if (!s.ignoringBattery) problems.push('توفير البطارية مفعّل للتطبيق، فممكن النظام يأخّر تحديث الأسعار بالخلفية وتنبيه السعر.');
   if (!problems.length) return;
@@ -1587,7 +1636,8 @@ async function checkBackground() {
   else if (/samsung/.test(man)) steps.push('على سامسونج كمان: الإعدادات ← البطارية ← حدود استخدام الخلفية ← شيل صرّاف من "التطبيقات النائمة".');
   else if (/oppo|realme|vivo|oneplus/.test(man)) steps.push('كمان: الإعدادات ← البطارية ← صرّاف ← "السماح بالنشاط بالخلفية".');
   $('bgWarnSteps').innerHTML = steps.map((t) => `<li>${esc(t)}</li>`).join('');
-  $('bgFixExact').hidden = s.exact;
+  $('bgFixExact').hidden = !morning || s.exact;
+  $('bgFixBattery').hidden = $('bgWarnSteps').hidden = s.ignoringBattery && !s.backgroundRestricted;
   box.hidden = false;
 }
 
@@ -1933,6 +1983,7 @@ function init() {
     state.remoteHist = null;
     pushRunnerSettings();
     go('main');
+    feed.stop(); feed.start();
     refresh({ manual: true }); loadTip(); loadRemoteHistory(); checkUpdates();
   });
   $('hideDev').addEventListener('click', () => { store.set(LS.dev, false); $('sourceSection').hidden = true; });
@@ -2001,14 +2052,14 @@ function init() {
     } catch {}
   }
 
-  window.addEventListener('online', () => { state.online = true; failStreak = 0; renderStatus(); refresh({ force: true }); loadTip(); });
-  window.addEventListener('offline', () => { state.online = false; renderStatus(); });
+  window.addEventListener('online', () => { state.online = true; failStreak = 0; renderStatus(); startPrices(); loadTip(); });
+  window.addEventListener('offline', () => { feed.stop(); state.online = false; renderStatus(); });
   window.addEventListener('unhandledrejection', (e) => { console.warn('async err', e?.reason); e.preventDefault?.(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
+    if (document.hidden) { feed.stop(); return; }
     syncFromBackground();
     checkOpenFromUpdateNotification();
-    if (Date.now() - lastAttemptAt >= nextDelay() - 5000) refresh();
+    if (!feed.start() && Date.now() - lastAttemptAt >= nextDelay() - 5000) refresh();
     if (currentView === 'settings') fillSettings();
     if (waitingInstallPerm && apkReady) { waitingInstallPerm = false; installDownloaded(); }
   });
@@ -2022,7 +2073,8 @@ function init() {
   setupVideoBubble();
   render(false);
   // مزامنة فورية من الخلفية ثم تحديث مباشر بدون تجميد الإطلاق
-  syncFromBackground().finally(() => refresh({ force: true }));
+  syncFromBackground().finally(startPrices);
+  if (isNative) setupActivity(store, CFG.LIVE_URL);
   // تأخير المهام الثانوية بشكل متدرّج حتى لا تتزاحم عند الإطلاق خصوصاً عند ضعف الشبكة
   setTimeout(() => loadTip(), 600);
   setTimeout(() => loadRemoteHistory(), 1500);

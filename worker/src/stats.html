@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>صرّاف · إحصائيات الاستخدام</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#163444;font:16px/1.7 system-ui,sans-serif;background:linear-gradient(135deg,#c0daea,#edf4f7) fixed;min-height:100vh}main{width:min(900px,94%);margin:4vh auto 48px}h1{font-size:clamp(22px,5vw,36px);margin:0}h2{font-size:18px}p{margin:8px 0;color:#3b5969}form,article,.panel{padding:20px;background:#ffffffab;border:1px solid #fffe;border-radius:20px;box-shadow:0 8px 30px #2441630d;margin:14px 0}input,button{font:inherit;border:1px solid #517491;border-radius:12px;padding:8px 16px;max-width:100%;margin-top:6px}button{background:#18556b;color:white;cursor:pointer}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}article{margin:0}b{font:700 32px system-ui;display:block;color:#17624f}table{width:100%;text-align:right;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #43627b33}td:first-child{direction:ltr}small{color:#355266}#error{color:#963225}#login{max-width:455px;margin:12vh auto}#login input{width:100%}#login label{display:block;font-weight:bold}#login button{width:100%;margin-top:12px}
+@media(max-width:540px){#cards{grid-template-columns:1fr 1fr;font-size:14px}article,.panel{padding:12px}table{font-size:13px}td,th{padding:7px 2px}}
+</style>
+<main>
+<header><h1>صرّاف · إحصائيات الاستخدام</h1><div id="tools" hidden><button id="refresh">تحديث</button> <button id="exit">خروج</button></div></header>
+<form id="login"><label for="pass">رمز دخول المطوّر</label><input type="password" id="pass" dir="ltr" autocomplete="current-password" required><button>عرض الإحصائيات</button></form>
+<p role="alert" id="error"></p>
+<section hidden id="report">
+<p id="when"></p>
+<div id="cards">
+<article>اتصالات البث بآخر فحص<b id="online">—</b></article>
+<article>نشط اليوم<b id="today"></b></article>
+<article>نشط آخر 7 أيام<b id="week"></b></article>
+<article>نشط آخر 30 يوماً<b id="month"></b></article>
+<article>تثبيتات مشاركة منذ البداية<b id="installs"></b></article>
+<article>تنزيلات GitHub لكل الإصدارات<b id="downloads">—</b></article>
+<article>تنزيلات أحدث إصدار <small id="version" dir="ltr"></small><b id="latest">—</b></article>
+</div>
+<div class="panel"><h2>النشاط اليومي</h2>
+<table><thead><tr><th>التاريخ</th><th>تثبيتات نشطة</th><th>شاركت لأول مرة</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="empty" hidden>لم تصل بيانات مشاركة بعد.</p>
+</div>
+<p>عدد الاتصالات لحظي وتقريبي ويشمل كل من فتح البث. في إحصائيات النشاط يُحسب كل تثبيت وافق على المشاركة مرة واحدة في كل فترة عند فتح التطبيق. تشمل الفترات اليوم بتوقيت دمشق. قد يظهر نفس الشخص أكثر من مرة عند استخدام عدة أجهزة أو إعادة التثبيت.</p>
+<p>يشمل عدّاد التثبيتات أول مشاركة من مستخدمي الإصدارات السابقة بعد التحديث. تشمل تنزيلات GitHub التحديثات والتكرار وعمليات الفحص، ولا تدل على عدد الأشخاص.</p>
+</section></main>
+<script>
+const el = id => document.getElementById(id);
+const put = (id,text) => el(id).textContent = text;
+const fmt = n => n.toLocaleString('en-US');
+let key = '';
+async function downloads() {
+  let sum = 0, latest = null;
+  for (let page = 1; page <= 20; ++page) {
+    const res = await fetch('https://api.github.com/repos/abdulsalamtalaj-web/sarraf/releases?per_page=100&page=' + page, { credentials:'omit' });
+    if (!res.ok) throw Error();
+    const list = await res.json();
+    for (const r of list) {
+      if (r.draft) continue;
+      const files = r.assets.filter(a => a.name.endsWith('.apk'));
+      if (!files.length) continue;
+      const n = files.reduce((s,a)=> s+a.download_count,0);
+      if (!latest && !r.prerelease) latest = {n, version:r.tag_name};
+      sum += n;
+    }
+    if (list.length < 100) {
+      put('downloads',fmt(sum)); put('latest',latest ? fmt(latest.n) : '—'); put('version',latest?.version || '');
+      return;
+    }
+  }
+  throw Error();
+}
+async function update() {
+  put('error','');
+  try {
+    const res = await fetch('/metrics', {headers:{Authorization:'Bearer '+key}, cache:'no-store',redirect:'error'});
+    if (!res.ok) { put('error', res.status===401 ? 'تحقق من رمز الدخول.' : 'تعذّر تحميل الإحصائيات.');return; }
+    const data=await res.json();
+    for(const name of ['today','week','month','installs'])put(name,fmt(data[name]));
+    put('online', data.online == null ? '—' : fmt(data.online));
+    put('when', 'آخر فحص ' + new Date().toLocaleString('ar-SY-u-nu-latn',{timeZone:'Asia/Damascus'}) + ' بتوقيت دمشق');
+    el('rows').replaceChildren();
+    for (const row of data.series.reverse()) {
+      const tr = el('rows').insertRow();
+      for (const value of [new Date(row.day*86400000).toISOString().slice(0,10),fmt(row.active),fmt(row.first_seen)])tr.insertCell().textContent=value;
+    }
+    el('empty').hidden=!!data.series.length;
+    el('login').hidden=true; el('pass').value='';el('tools').hidden=el('report').hidden=false;
+    downloads().catch(()=>{ put('downloads','—');put('latest','—');put('error','تعذّرت قراءة تنزيلات GitHub حالياً.'); });
+  }catch{put('error','تعذّر الاتصال بالخادم.');}
+}
+el('login').onsubmit=e=>{e.preventDefault();key=el('pass').value.trim();update();};
+el('refresh').onclick=update;el('exit').onclick=()=>location.reload();
+</script></html>

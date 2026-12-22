@@ -177,6 +177,17 @@ await checkAsync('النشرة المنظّمة من واتساب (المدين�
   assert.deepEqual(r.usd_syp, { buy: 149.5, sell: 150.5 });
   assert.equal(r.post_time, '2026-11-19T12:00:00.000Z');
 });
+await checkAsync('أحدث نشرة تتقدّم ولو بثانية مع ثبات الأولوية عند تساوي الوقت', async () => {
+  const now = Date.now();
+  for (const offset of [0, 1000, 600000]) {
+    const pages = {
+      a: page([new Date(now).toISOString(), usdMsg(145, 146)]),
+      b: page([new Date(now + offset).toISOString(), usdMsg(147, 148)]),
+    };
+    const r = await buildRates(['a', 'b'], async (c) => pages[c], fx, { fetchGoldOunce: noGold });
+    assert.equal(r.source, offset === 1000 ? 'b' : 'a');
+  }
+});
 await checkAsync('اختيار المصدر حسب الحداثة: القناة الاحتياطية الأحدث تتقدّم على الأساسية الأقدم', async () => {
   const pages = {
     a: page(['2026-11-13T01:00:00Z', usdMsg(145, 146)]),

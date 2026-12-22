@@ -122,7 +122,11 @@ public class RatesSyncWorker extends Worker {
                 }
             }
             if (isStopped()) return Result.failure();
-            if (needFetch) SarrafData.prefs(c).edit().putLong("failedAt", ok ? 0 : System.currentTimeMillis()).apply();
+            if (needFetch) {
+                long now = System.currentTimeMillis();
+                SarrafData.prefs(c).edit().putLong("failedAt", ok ? 0 : now)
+                    .putLong("widgetCheckAt", now).apply();
+            }
             RatesWidget.updateAll(c);
             // فحص التحديثات الجديدة وإرسال إشعار لكل المستخدمين عند صدور إصدار أحدث
             if (!manual) checkNewVersionAndNotify(c);
@@ -283,6 +287,7 @@ public class RatesSyncWorker extends Worker {
                     Matcher tm = Pattern.compile("<time[^>]*datetime=\"([^\"]+)\"").matcher(blk);
                     String postTime = tm.find() ? tm.group(1) : null;
                     long postMs = SarrafData.parseIso(postTime);
+                    if (postMs <= 0 || postMs > System.currentTimeMillis() + 300000L) continue;
                     Matcher mm = Pattern.compile("<div class=\"tgme_widget_message_text[^\"]*\"[^>]*>([\\s\\S]*?)</div>").matcher(blk);
                     if (!mm.find()) continue;
                     String text = decodeHtml(mm.group(1));
@@ -308,7 +313,7 @@ public class RatesSyncWorker extends Worker {
                 }
 
                 if (chRates != null && chRatesPost > 0) mids.add(mid(chRates));
-                if (chRates != null && chRatesPost > 0 && (bestRates == null || chRatesPost > bestRatesPost + 15 * 60000L)) {
+                if (chRates != null && chRatesPost > 0 && (bestRates == null || chRatesPost > bestRatesPost)) {
                     bestRates = chRates;
                     bestRatesPost = chRatesPost;
                 }

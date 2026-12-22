@@ -52,6 +52,14 @@
         <div class="quote-meta"><span>ليرة سورية جديدة</span><b dir="ltr" id="quoteChange"></b></div>
         <div id="quotePlot" hidden></div>
       </section>
+      <section id="usageAsk" class="card soft-card" hidden>
+        <b>بتساعدنا نعرف كم شخص بيستخدم صرّاف؟</b>
+        <p class="muted small">بموافقتك منرسل رمزاً عشوائياً خاصاً بالتثبيت لتسجيل أيام الاستخدام، بدون اسمك أو مبالغ التحويل. فيك توقف المشاركة بأي وقت من الإعدادات.</p>
+        <div class="row-btns">
+          <button id="usageYes" class="ghost press">أوافق</button>
+          <button id="usageNo" class="ghost press">لا، شكراً</button>
+        </div>
+      </section>
       <!-- تبويب سريع -->
       <div class="seg tabs enter" role="tablist" aria-label="نوع التحويل">
         <button role="tab" data-tab="convert" class="press">محوّل العملات</button>
@@ -241,6 +249,11 @@
         </label>
       </section>
 
+      <section id="usageSettings" class="card" hidden>
+        <label class="switch-row"><span>مشاركة إحصائيات الاستخدام</span><input id="usageEnabled" type="checkbox" /></label>
+        <p class="muted small">إرسال رمز عشوائي لتسجيل أيام استخدام التطبيق فقط. عند الإيقاف منطلب حذف الرمز من الخادم. يُحذف تلقائياً بعد 30 يوماً من عدم النشاط.</p>
+        <button class="ghost press small-btn" data-go="privacy">سياسة الخصوصية</button>
+      </section>
       <section id="notifySection" class="card">
         <h2>الإشعارات حسب الوقت</h2>
         <label class="switch-row">
@@ -251,8 +264,9 @@
         <div id="notifyTimes" class="times-list"></div>
         <button id="addTime" class="ghost press small-btn">+ إضافة وقت</button>
         <p id="notifyStatus" class="muted small"></p>
+        <p id="widgetStatus" class="muted small" hidden></p>
         <div id="bgWarn" class="warn-card" hidden>
-          <b>⚠️ ممكن يتأخر الإشعار أو ما يوصل</b>
+          <b>تنبيه بخصوص العمل بالخلفية</b>
           <p id="bgWarnText"></p>
           <ol id="bgWarnSteps"></ol>
           <div class="row-btns">

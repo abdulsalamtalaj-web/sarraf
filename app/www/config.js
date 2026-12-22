@@ -9,6 +9,7 @@ window.APP_CONFIG = {
   // قناة التلغرام الأساسية أولاً، والباقي احتياط
   CHANNELS: ['exchange_Currencyy', 'aboothman33'],
   // رابط الـ Worker بعد نشره (مثال: 'https://sarraf-rates.NAME.workers.dev/rates'). فارغ = قراءة تلغرام مباشرة
+  LIVE_URL: 'https://sarraf-live.sarraf-thalji.workers.dev', // بث الأسعار وإحصائيات الاستخدام الاختيارية
   API_URL: '',
   GOLD_CHANNELS: '',                              // قنوات الذهب (فارغ = نفس قنوات العملات — حصراً من نشرات تلغرام/واتساب)
   GOLD_API: '',                                   // معطّل: الذهب من نشرة التليجرام أو الواتساب وليس البورصة العالمية

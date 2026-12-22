@@ -6,10 +6,15 @@
   "scripts": {
     "test": "node test/samples.test.mjs && node test/test.mjs",
     "test:offline": "node test/samples.test.mjs",
+    "test:live": "node test/activity.test.mjs && node test/live-load.mjs",
+    "test:load": "node test/live-load.mjs 10000",
+    "deploy:live": "wrangler deploy --config live.toml",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "miniflare": "5.20261110.2-beta",
+    "wrangler": "^4.0.0",
+    "ws": "8.21.0"
   }
 }
