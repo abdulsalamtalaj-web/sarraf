@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "3.3.10",
-  "apkUrl": "https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v3.3.10/sarraf.apk",
-  "notes": "واجهة زجاجية بالأزرق الضبابي والبترولي، محوّل أسرع، وتحسين التحديث التلقائي للويدجت مع حماية من الأسعار القديمة والتنبيهات المكرّرة",
-  "date": "2026-12-21T20:25:53.585Z"
+  "versionCode": 21,
+  "versionName": "3.3.11",
+  "apkUrl": "https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v3.3.11/sarraf.apk",
+  "notes": "بث أسرع للأسعار عند فتح التطبيق، اختيار أحدث نشرة، توضيح حالة الويدجت، وإحصائيات استخدام اختيارية بموافقتك",
+  "date": "2026-12-22T00:20:59.538Z"
 }
