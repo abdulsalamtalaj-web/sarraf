@@ -1060,7 +1060,7 @@ async function myVersionCode() {
   try { return (await P('SarrafNative').otaInfo()).versionCode || 0; } catch { return 0; }
 }
 async function checkApkUpdate(manual = false) {
-  if (!CFG.VERSION_URL || apkChecking) return;
+  if (!CFG.VERSION_URL || apkChecking || !$('updModal').hidden) return;
   if (!isNative) { if (manual) toast('فحص التحديثات بيشتغل جوا التطبيق'); return; }
   // في الفحص التلقائي نكتفي بمرة كل ساعتين + نافذة CDN 15 دقيقة لتحمّل الضغط العالي على GitHub Pages
   const lastCheck = store.get(LS.lastUpdAt, 0);
@@ -1080,7 +1080,14 @@ async function checkApkUpdate(manual = false) {
     if (manual) toast('ما قدرنا نفحص التحديثات — تأكد من النت');
   } finally { apkChecking = false; }
 }
+let downloadedVersion = null, downloading = false, resumeInstall = false;
 function openUpdModal(v) {
+  delete $('updGo').dataset.permission;
+  const ready = downloadedVersion === v.versionCode;
+  $('updProgress').hidden = !downloading;
+  $('updGo').disabled = downloading;
+  $('updGo').textContent = downloading ? 'جارٍ التنزيل…' : ready ? 'تثبيت التحديث' : 'حدّث الآن';
+  $('updMsg').textContent = downloading ? 'عم ننزّل التحديث…' : 'بعد التنزيل والتحقق من التوقيع، بيطلب أندرويد موافقتك على التثبيت.';
   $('updVer').textContent = v.versionName || '';
   $('updNotes').textContent = v.notes || 'تحسينات وإصلاحات.';
   const bd = $('updBackdrop'), sh = $('updModal');
@@ -1089,16 +1096,75 @@ function openUpdModal(v) {
   bd.classList.add('show'); sh.classList.add('open');
 }
 function closeUpdModal() {
+  resumeInstall = false;
   const bd = $('updBackdrop'), sh = $('updModal');
   if (sh.hidden) return;
   bd.classList.remove('show'); sh.classList.remove('open');
   setTimeout(() => { bd.hidden = true; sh.hidden = true; }, reduceMotion ? 0 : 250);
 }
-// Only open the signed release's public page. Never pass a remote APK URL to the installer.
-function startApkUpdate() {
-  const tag = /^\d+\.\d+\.\d+$/.test(apkInfo?.versionName) ? 'tag/v' + apkInfo.versionName : 'latest';
-  closeUpdModal();
-  openExternal('https://github.com/abdulsalamtalaj-web/sarraf/releases/' + tag);
+async function installDownloaded() {
+  const go = $('updGo');
+  go.disabled = true;
+  try {
+    const r = await P('SarrafNative').installApk({ versionCode: apkInfo.versionCode });
+    if (r.needPermission) {
+      $('updMsg').textContent = 'أندرويد بيطلب إذن التثبيت من صرّاف. إذا وافقت، ارجع للتطبيق لتأكيد التثبيت. خلّي فحص Play Protect مفعّل.';
+      go.textContent = 'افتح الإعدادات';
+      go.dataset.permission = 'yes';
+    } else {
+      $('updMsg').textContent = 'تم التحقق من التحديث. أكّد التثبيت في شاشة أندرويد.';
+      go.textContent = 'تثبيت التحديث';
+    }
+  } catch {
+    downloadedVersion = null;
+    $('updMsg').textContent = 'تعذّر فتح شاشة التثبيت. جرّب تنزيل التحديث مرة تانية.';
+    go.textContent = 'إعادة التنزيل';
+  } finally { go.disabled = false; }
+}
+
+async function startApkUpdate() {
+  const N = P('SarrafNative'), go = $('updGo');
+  if (!N || !apkInfo || downloading || go.disabled) return;
+  if (go.dataset.permission === 'yes') {
+    resumeInstall = true;
+    try { await N.openInstallSettings(); }
+    catch { resumeInstall = false; toast('تعذّر فتح إعدادات التثبيت'); }
+    return;
+  }
+  if (downloadedVersion === apkInfo.versionCode) return installDownloaded();
+
+  const update = apkInfo;
+  downloading = true;
+  go.disabled = true;
+  go.textContent = 'جارٍ التنزيل…';
+  $('updMsg').textContent = 'عم ننزّل التحديث…';
+  $('updBar').removeAttribute('value');
+  $('updPct').textContent = '';
+  $('updProgress').hidden = false;
+  let sub;
+  try {
+    sub = await N.addListener('apkProgress', p => {
+      if (p.pct >= 0) $('updBar').value = p.pct;
+      $('updPct').textContent = p.pct >= 0 ? p.pct + '%' : (p.bytes / 1048576).toFixed(1) + ' MB';
+      if (p.pct === 100) $('updMsg').textContent = 'جارٍ التحقق من توقيع التحديث…';
+    });
+    const r = await N.downloadApk({ url: update.apkUrl, versionCode: update.versionCode, sha256: update.sha256 || '' });
+    if (r.versionCode !== update.versionCode) throw new Error('رقم الإصدار غير مطابق');
+    downloadedVersion = update.versionCode;
+    go.textContent = 'تثبيت التحديث';
+    $('updMsg').textContent = 'التحديث جاهز للتثبيت.';
+  } catch (e) {
+    $('updMsg').textContent = 'تعذّر تنزيل التحديث أو التحقق منه. ' + (e?.message || 'تأكد من الاتصال.');
+    go.textContent = 'جرّب مرة تانية';
+    return;
+  } finally {
+    downloading = false;
+    go.disabled = false;
+    $('updProgress').hidden = true;
+    sub?.remove?.();
+  }
+  // Dismissing the prompt or leaving the app must not open the installer later.
+  if (apkInfo === update && !document.hidden && $('updModal').classList.contains('open')) await installDownloaded();
 }
 
 // ================= تحديث هوائي للواجهة عبر الـ Worker (اختياري) =================
@@ -1975,8 +2041,17 @@ function init() {
     syncFromBackground();
   });
   window.addEventListener('unhandledrejection', (e) => { console.warn('async err', e?.reason); e.preventDefault?.(); });
+  function returnFromInstallSettings() {
+    if (resumeInstall && $('updModal').classList.contains('open')) {
+      resumeInstall = false;
+      delete $('updGo').dataset.permission;
+      installDownloaded();
+    }
+  }
+  P('App')?.addListener('resume', returnFromInstallSettings);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { feed.stop(); return; }
+    returnFromInstallSettings();
     syncFromBackground();
     checkOpenFromUpdateNotification();
     if (!feed.start() && Date.now() - lastAttemptAt >= nextDelay() - 5000) refresh();

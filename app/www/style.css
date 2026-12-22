@@ -402,6 +402,9 @@ main { padding: 8px 16px 32px; display: flex; flex-direction: column; gap: 16px;
 .drawer-brand img { border-radius: 8px; }
 .drawer-ver { text-align: center; font-size: 12px; color: var(--ink-3); margin-top: auto; padding-top: 8px; }
 /* نافذة التحديث */
+.upd-progress { display: flex; align-items: center; gap: 12px; }
+#updBar { flex: 1; min-width: 0; height: 9px; accent-color: var(--accent); }
+#updGo:disabled { opacity: .65; }
 .upd-sheet { z-index: 85; }
 #updBackdrop { z-index: 84; }
 .upd-notes { white-space: pre-line; color: var(--ink-2); font-size: 14px; margin: 8px 0 12px; max-height: 40vh; overflow-y: auto; }

@@ -102,6 +102,8 @@
     <!-- الإشعار الصباحي بالوقت المحدد بالضبط (أندرويد 12+: المستخدم بيقدر يسحبها، والتطبيق بيشرحله كيف يرجّعها) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- تحديث صرّاف فقط، مع موافقة المستخدم في شاشة تثبيت أندرويد -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- صلاحيات تضيفها إضافة background-runner ولا يحتاجها التطبيق: نحذفها لحماية خصوصية المستخدم -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />

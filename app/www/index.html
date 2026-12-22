@@ -398,9 +398,13 @@
     <div class="sheet-grip" aria-hidden="true"></div>
     <h2>في تحديث جديد ✨ <span id="updVer" class="tag num-font"></span></h2>
     <div id="updNotes" class="upd-notes"></div>
-    <p class="muted small">بتفتح صفحة الإصدار على GitHub. حمّل ملف sarraf.apk من قسم Assets وخلي فحص Google Play Protect مفعّل.</p>
+    <div id="updProgress" class="upd-progress" hidden>
+      <progress id="updBar" max="100" aria-label="تقدّم تنزيل التحديث"></progress>
+      <span id="updPct" class="muted small num-font" dir="ltr"></span>
+    </div>
+    <p id="updMsg" role="status" class="muted small"></p>
     <div class="row-btns">
-      <button id="updGo" class="primary press">صفحة الإصدار</button>
+      <button id="updGo" class="primary press">حدّث الآن</button>
       <button id="updLater" class="ghost press">لاحقاً</button>
     </div>
   </div>
