@@ -91,7 +91,7 @@ public final class SarrafData {
 
     public static boolean hasAnyWidget(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
-        Class<?>[] cls = { RatesWidget.class, RatesWidgetSmall.class, RatesWidgetBar.class, RatesWidgetFull.class };
+        Class<?>[] cls = { RatesWidget.class, RatesWidgetSmall.class, RatesWidgetBar.class, RatesWidgetFull.class, ConverterWidget.class };
         for (Class<?> cl : cls) {
             int[] ids = m.getAppWidgetIds(new ComponentName(c, cl));
             if (ids != null && ids.length > 0) return true;

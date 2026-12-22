@@ -656,8 +656,8 @@ public class RatesSyncWorker extends Worker {
                 .setSmallIcon(R.drawable.ic_stat_sarraf)
                 .setColor(0xFFF5C542)
                 .setContentTitle("✨ إصدار جديد من صرّاف " + verName)
-                .setContentText("اضغط لتنزيل وتثبيت التحديث الجديد الآن")
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(notes + "\n\nاضغط لتنزيل وتثبيت الإصدار الجديد."))
+                .setContentText("عرض تفاصيل الإصدار الجديد")
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(notes + "\n\nاضغط لعرض تفاصيل الإصدار ورابط التنزيل."))
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pi);

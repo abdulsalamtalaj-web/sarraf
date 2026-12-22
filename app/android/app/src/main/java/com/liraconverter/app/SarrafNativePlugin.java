@@ -3,9 +3,6 @@ package com.liraconverter.app;
 import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -22,37 +19,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
-import java.io.BufferedInputStream;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.security.MessageDigest;
-import java.util.Arrays;
-import java.util.HashSet;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
 
-/** جسر بين واجهة الويب وأندرويد: الويدجت، المزامنة بالخلفية، المنبّه الدقيق، وتحديث الـ APK/OTA */
+/** جسر بين واجهة الويب وأندرويد: الويدجت، المزامنة بالخلفية، المنبّه الدقيق، وتحديث الواجهة */
 @CapacitorPlugin(name = "SarrafNative")
 public class SarrafNativePlugin extends Plugin {
 
-    private static final AtomicBoolean APK_DOWNLOADING = new AtomicBoolean(false);
     private static final ExecutorService WIDGET_EXEC = Executors.newSingleThreadExecutor();
-    private static final Set<String> ALLOWED_APK_HOSTS = new HashSet<>(Arrays.asList(
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com"
-    ));
-
-    private static File apkFile(Context c) {
-        return new File(new File(c.getFilesDir(), "updates"), "sarraf.apk");
-    }
-
     @PluginMethod
     public void setAppearance(PluginCall call) {
         boolean night = Boolean.TRUE.equals(call.getBoolean("night"));
@@ -181,133 +155,6 @@ public class SarrafNativePlugin extends Plugin {
         long next = MorningAlarm.nextTrigger(c, System.currentTimeMillis());
         r.put("nextAt", next);
         call.resolve(r);
-    }
-
-    // ================= تحديث الـ APK من جوا التطبيق =================
-
-    private static byte[] certDigest(PackageInfo info) throws Exception {
-        if (info == null) return null;
-        Signature[] sigs = null;
-        if (Build.VERSION.SDK_INT >= 28 && info.signingInfo != null) {
-            sigs = info.signingInfo.hasMultipleSigners()
-                ? info.signingInfo.getApkContentsSigners()
-                : info.signingInfo.getSigningCertificateHistory();
-        } else {
-            sigs = info.signatures;
-        }
-        if (sigs == null || sigs.length == 0) return null;
-        return MessageDigest.getInstance("SHA-256").digest(sigs[0].toByteArray());
-    }
-
-    /** {url, sha256?} → تنزيل الـ APK مع التحقق من النطاق وSHA-256 وشهادة التوقيع */
-    @PluginMethod
-    public void downloadApk(PluginCall call) {
-        final String urlStr = call.getString("url");
-        final String expectedSha = call.getString("sha256");
-        if (urlStr == null || !urlStr.startsWith("https://")) { call.reject("رابط غير صالح"); return; }
-        try {
-            String host = new URL(urlStr).getHost().toLowerCase(java.util.Locale.US);
-            if (!ALLOWED_APK_HOSTS.contains(host)) { call.reject("مصدر التحديث غير موثوق"); return; }
-        } catch (Exception e) { call.reject("رابط غير صالح"); return; }
-        if (!APK_DOWNLOADING.compareAndSet(false, true)) { call.reject("التنزيل جارٍ بالفعل"); return; }
-
-        new Thread(() -> {
-            Context c = getContext();
-            File out = apkFile(c);
-            File dir = out.getParentFile();
-            File tmp = new File(dir, "sarraf.apk.tmp");
-            HttpURLConnection con = null;
-            try {
-                if (dir != null) dir.mkdirs();
-                MessageDigest md = MessageDigest.getInstance("SHA-256");
-                con = (HttpURLConnection) new URL(urlStr).openConnection();
-                con.setInstanceFollowRedirects(true);
-                con.setConnectTimeout(15000);
-                con.setReadTimeout(30000);
-                int code = con.getResponseCode();
-                if (code != 200) throw new Exception("HTTP " + code);
-                long total = con.getContentLengthLong(), got = 0;
-                int lastPct = -1;
-                try (InputStream in = new BufferedInputStream(con.getInputStream());
-                     OutputStream os = new FileOutputStream(tmp)) {
-                    byte[] buf = new byte[32768];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        os.write(buf, 0, n);
-                        md.update(buf, 0, n);
-                        got += n;
-                        if (got > 80L * 1024 * 1024) throw new Exception("الملف أكبر من المتوقع");
-                        int pct = total > 0 ? (int) (got * 100 / total) : -1;
-                        if (pct != lastPct) {
-                            lastPct = pct;
-                            JSObject p = new JSObject();
-                            p.put("pct", pct);
-                            p.put("bytes", got);
-                            notifyListeners("apkProgress", p);
-                        }
-                    }
-                }
-                if (expectedSha != null && !expectedSha.trim().isEmpty()) {
-                    String gotSha = Ota.hex(md.digest());
-                    if (!gotSha.equalsIgnoreCase(expectedSha.trim())) throw new Exception("بصمة الملف غير مطابقة");
-                }
-                // تحقق: نفس الحزمة، رقم نسخة أحدث، ونفس شهادة التوقيع
-                PackageManager pm = c.getPackageManager();
-                int sigFlag = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
-                PackageInfo info = pm.getPackageArchiveInfo(tmp.getAbsolutePath(), sigFlag);
-                if (info == null || !c.getPackageName().equals(info.packageName)) throw new Exception("الملف مو تطبيق صرّاف");
-                PackageInfo curInfo = pm.getPackageInfo(c.getPackageName(), sigFlag);
-                long curVc = PackageInfoCompat.getLongVersionCode(curInfo);
-                long newVc = PackageInfoCompat.getLongVersionCode(info);
-                if (newVc <= curVc) throw new Exception("النسخة المنزّلة مو أحدث من الموجودة");
-                byte[] curCert = certDigest(curInfo), newCert = certDigest(info);
-                if (curCert != null && newCert != null && !Arrays.equals(curCert, newCert)) {
-                    throw new Exception("توقيع الملف غير مطابق لتطبيق صرّاف");
-                }
-                if (out.exists()) out.delete();
-                if (!tmp.renameTo(out)) throw new Exception("تعذّر حفظ ملف التحديث");
-                JSObject r = new JSObject();
-                r.put("path", out.getAbsolutePath());
-                r.put("versionCode", newVc);
-                call.resolve(r);
-            } catch (Exception e) {
-                tmp.delete();
-                call.reject(String.valueOf(e.getMessage()));
-            } finally {
-                if (con != null) con.disconnect();
-                APK_DOWNLOADING.set(false);
-            }
-        }).start();
-    }
-
-    /** فتح شاشة التثبيت للملف المنزّل */
-    @PluginMethod
-    public void installApk(PluginCall call) {
-        Context c = getContext();
-        File f = apkFile(c);
-        JSObject r = new JSObject();
-        if (!f.exists()) { call.reject("ما في ملف منزّل"); return; }
-        if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) {
-            r.put("needPermission", true);
-            call.resolve(r);
-            return;
-        }
-        try {
-            Uri uri = androidx.core.content.FileProvider.getUriForFile(c, c.getPackageName() + ".fileprovider", f);
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(uri, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            c.startActivity(i);
-            r.put("needPermission", false);
-            call.resolve(r);
-        } catch (Exception e) { call.reject(e.getMessage()); }
-    }
-
-    @PluginMethod
-    public void openInstallSettings(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            start(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName())), call);
-        } else start(new Intent(Settings.ACTION_SECURITY_SETTINGS), call);
     }
 
     // ================= التحديث الهوائي (OTA) =================

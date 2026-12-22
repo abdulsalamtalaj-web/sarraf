@@ -18,30 +18,33 @@ export function setupDashboard(store, onTheme) {
   const theme = document.getElementById('appearance');
   const system = matchMedia('(prefers-color-scheme: dark)');
   theme.value = store.get('sarraf.appearance', 'system');
+  const toggle = document.getElementById('themeToggle');
   function apply() {
     const night = theme.value === 'system' ? system.matches : theme.value === 'night';
+    toggle.setAttribute('aria-label', night ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي');
     onTheme(night);
     document.documentElement.dataset.theme = night ? 'night' : 'day';
-    document.querySelector('meta[name="theme-color"]').content = night ? '#203e42' : '#b9cfdf';
+    document.querySelector('meta[name="theme-color"]').content = night ? '#052a1c' : '#b9cfdf';
   }
   theme.onchange = () => { store.set('sarraf.appearance', theme.value); apply(); };
+  toggle.onclick = () => {
+    theme.value = document.documentElement.dataset.theme === 'night' ? 'day' : 'night';
+    theme.onchange();
+  };
   system.addListener(apply);
   apply();
 
   const dock = document.querySelector('.dock');
   const tabs = document.querySelector('.tabs');
-  const rates = document.getElementById('ratesCard');
-  const targets = { top: document.body, convert: tabs, rates };
   const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   dock.addEventListener('click', event => {
     const key = event.target.closest('[data-jump]')?.dataset.jump;
     if (key === 'top') window.scrollTo({ top: 0, behavior });
-    else if (key) targets[key].scrollIntoView({ behavior });
+    else if (key === 'convert') tabs.scrollIntoView({ behavior });
   });
   let active;
   function highlight() {
-    const key = window.scrollY < 20 ? 'top' : rates.getBoundingClientRect().top < 80 ? 'rates'
-      : tabs.getBoundingClientRect().top < 70 ? 'convert' : 'top';
+    const key = window.scrollY >= 20 && tabs.getBoundingClientRect().top < 70 ? 'convert' : 'top';
     if (key === active) return;
     active = key;
     for (const btn of dock.querySelectorAll('[data-jump]')) {

@@ -70,18 +70,7 @@ const GOLD_ITEMS = [
 const GOLD_CURS = {
   USD: { sym: '$', dec: 2 }, TRY: { sym: '₺', dec: 0 }, SYP: { sym: 'ل.س', dec: 0 }, SYP_OLD: { sym: 'ل.س قديمة', dec: 0 },
 };
-const RATE_ROWS = [
-  { key: 'usd_syp', name: 'الدولار', code: 'بالليرة الجديدة', flag: F('us'), fam: 'usd' },
-  { key: 'eur_syp', name: 'اليورو', code: 'بالليرة الجديدة', flag: F('eu'), fam: 'eur' },
-  { key: 'try_syp', name: 'الليرة التركية', code: 'بالليرة الجديدة', flag: F('tr'), fam: 'try' },
-  { key: 'try_usd', name: 'الدولار', code: 'بالليرة التركية', flag: F('us'), fam: 'try' },
-];
-const REMIT_ROWS = [
-  { key: 'sar_syp', name: 'الريال السعودي', flag: F('sa') },
-  { key: 'aed_syp', name: 'الدرهم الإماراتي', flag: F('ae') },
-  { key: 'kwd_syp', name: 'الدينار الكويتي', flag: F('kw') },
-  { key: 'jod_syp', name: 'الدينار الأردني', flag: F('jo') },
-];
+const RATE_KEYS = ['usd_syp', 'eur_syp', 'try_syp', 'try_usd'];
 const CITY_AR = { damascus: 'دمشق', aleppo: 'حلب', idlib: 'إدلب', homs: 'حمص', hama: 'حماة', latakia: 'اللاذقية', hasakah: 'الحسكة', qamishli: 'القامشلي', deir: 'دير الزور', daraa: 'درعا', sweida: 'السويداء', raqqa: 'الرقة', tartus: 'طرطوس' };
 const flagHtml = (f) => (f && f.startsWith('img/') ? `<img src="${f}" alt="" decoding="async">` : f || '');
 
@@ -168,11 +157,15 @@ function sanitizeCachedRates(r) {
   return r;
 }
 
+// The runner keeps an independent native copy. Recover the previous good local
+// bulletin immediately if the primary entry is missing or unreadable at startup.
+const cachedRates = sanitizeCachedRates(store.get(LS.rates));
+const restoredRates = cachedRates || sanitizeCachedRates(store.get(LS.prev));
 const state = {
-  rates: sanitizeCachedRates(store.get(LS.rates)),
+  rates: restoredRates,
   prev: sanitizeCachedRates(store.get(LS.prev)),
   prevG: sanitizeCachedRates(store.get(LS.prevG)),
-  lastOkAt: store.get(LS.okAt),
+  lastOkAt: (cachedRates && store.get(LS.okAt)) || restoredRates?.fetched || restoredRates?.post_time,
   src: store.get(LS.src, 'USD'),
   karat: store.get(LS.karat, '21'),
   resKarat: store.get(LS.resKarat, '21'),
@@ -403,10 +396,7 @@ async function syncFromBackground() {
   const N = P('SarrafNative');
   if (!N?.getBackgroundRates) return false;
   try {
-    const res = await Promise.race([
-      N.getBackgroundRates(),
-      new Promise((r) => setTimeout(() => r(null), 600)),
-    ]);
+    const res = await N.getBackgroundRates();
     if (!res?.ratesJson) return false;
     const bg = sanitizeCachedRates(JSON.parse(res.ratesJson));
     if (!bg) return false;
@@ -439,7 +429,7 @@ async function syncFromBackground() {
   } catch (e) { console.warn('bg sync read', e); }
   return false;
 }
-const sameRates = (a, b) => a && b && RATE_ROWS.every(({ key }) => a[key]?.buy === b[key]?.buy && a[key]?.sell === b[key]?.sell);
+const sameRates = (a, b) => a && b && RATE_KEYS.every((key) => a[key]?.buy === b[key]?.buy && a[key]?.sell === b[key]?.sell);
 const goldSig = (r) => JSON.stringify([r?.gold?.usd, r?.gold?.usd_buy, r?.gold?.syp, r?.gold?.syp_buy, r?.usd_syp]);
 
 let firstPaint = true, timer = null, lastAttemptAt = 0, lastDirectAt = 0, fetchSeq = 0, pendingManualRefresh = false, failStreak = 0;
@@ -455,6 +445,10 @@ function scheduleNext() { clearTimeout(timer); timer = setTimeout(() => { if (!d
 function applyQuote(data, manual, streaming) {
     let changed = false;
     if (!isValidRates(data)) return null;
+    if (state.rates && data.stale_fallback && !(Date.parse(data.post_time) > Date.parse(state.rates.post_time))) {
+      state.online = false;
+      return null;
+    }
 
     if ((Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time)
         || Date.parse(data.post_time) > Date.now() + 300000) {
@@ -560,11 +554,11 @@ async function refresh({ manual = false, force = false } = {}) {
       state.via = 'direct';
       data = await fetchDirect(manual);
     }
-    if (seq !== fetchSeq || (!manual && feed.fresh())) return; // تجاهل أي استجابة قديمة وصلت متأخرة بعد طلب أحدث
+    if (navigator.onLine === false || seq !== fetchSeq || (!manual && feed.fresh())) return; // تجاهل أي استجابة قديمة وصلت متأخرة بعد طلب أحدث
     const result = applyQuote(data, manual, false);
     if (result !== null) changed = result;
   } catch (e) {
-    if (feed.fresh()) return;
+    if (seq !== fetchSeq || feed.fresh()) return;
     console.warn('refresh failed', e);
     if (e instanceof SuspectError) { state.suspect = e.rejected; state.online = true; }
     else { state.online = false; failStreak = Math.min(failStreak + 1, 6); }
@@ -584,7 +578,7 @@ async function refresh({ manual = false, force = false } = {}) {
   }
 }
 
-// بعد كل سعر جديد: تحديث كل الويدجتات الاحترافية الأربعة (شراء+مبيع + ذهب بالدولار) + نص الإشعار الصباحي
+// بعد كل سعر جديد: تحديث ويدجتات الأسعار والمحوّل + نص الإشعار الصباحي
 function afterNewRates(r) {
   const N = P('SarrafNative');
   if (!N) return;
@@ -703,39 +697,10 @@ function renderResults(animate) {
   fillNums(box, animate);
 }
 
-const pairHtml = (key, cur, old) => {
-  const cb = dirClass(cur?.buy, old?.buy), cs = dirClass(cur?.sell, old?.sell);
-  return `<div class="pair"><span class="b ${cb}">${arrowHtml(cb)}${numSpan('rate-' + key + '-b', cur?.buy, 2)}</span><span class="sep">·</span><span class="s ${cs}">${arrowHtml(cs)}${numSpan('rate-' + key + '-s', cur?.sell, 2)}</span></div>`;
-};
-
-function renderRates(animate) {
-  const r = state.rates, p = state.prev;
-  if (!r) { $('ratesList').innerHTML = ''; $('remitBox').hidden = true; $('disagreeNote').hidden = true; return; }
-  // صفوف الأسعار بترتيب المستخدم: الدولار ← usd_syp، اليورو ← eur_syp، التركي ← try_syp و try_usd
-  const ROW_OF = { USD: ['usd_syp'], EUR: ['eur_syp'], TRY: ['try_syp', 'try_usd'] };
-  const keys = enabledIds().flatMap((id) => ROW_OF[id] || []).filter((k) => k !== 'try_usd' || isOn('USD'));
-  const rows = keys.map((k) => RATE_ROWS.find((x) => x.key === k)).filter(Boolean);
-  $('ratesList').innerHTML = rows.map(({ key, name, code, flag, fam }) => {
-    const tag = r.derived?.includes(key) ? ' <span class="tag">محسوب</span>' : '';
-    return `<div class="row fam-${fam}" data-row="${key}">
-      <span class="flag">${flagHtml(flag)}</span>
-      <div class="meta"><div class="name">${name}${tag}</div><div class="code">${code}</div></div>
-      ${pairHtml(key, r[key], p?.[key])}
-    </div>`;
-  }).join('');
-  fillNums($('ratesList'), animate);
-
-  // عملات الحوالات
-  const REMIT_ID = { sar_syp: 'SAR', aed_syp: 'AED', kwd_syp: 'KWD', jod_syp: 'JOD' };
-  const rem = enabledIds().map((id) => REMIT_ROWS.find((x) => REMIT_ID[x.key] === id)).filter((x) => x && r.remit?.[x.key]);
-  $('remitBox').hidden = !rem.length;
-  $('remitList').innerHTML = rem.map(({ key, name, flag }) => `<div class="row fam-remit" data-row="${key}">
-      <span class="flag">${flagHtml(flag)}</span>
-      <div class="meta"><div class="name">${name}</div><div class="code">بالليرة الجديدة</div></div>
-      ${pairHtml(key, r.remit[key], p?.remit?.[key])}
-    </div>`).join('');
-  fillNums($('remitList'), animate);
-
+function renderQuoteDetails() {
+  const r = state.rates;
+  $('quoteDetails').hidden = !r;
+  if (!r) return;
   // المصادر مختلفة (> 2%)
   const dn = $('disagreeNote');
   if (r.disagree?.values?.length > 1) {
@@ -743,17 +708,6 @@ function renderRates(animate) {
       `${esc(v.channel)} <span class="pair-mini">${fmtNum(v.usd_syp.buy, 2)} / ${fmtNum(v.usd_syp.sell, 2)}</span>`).join(' · ');
     dn.hidden = false;
   } else dn.hidden = true;
-
-  const srcKindLabel = r.source_kind === 'manual' ? 'معتمد يدوياً' : r.source_kind === 'whatsapp' ? 'واتساب' : 'تلغرام';
-  const postAgeH = r.post_time ? (Date.now() - Date.parse(r.post_time)) / 3600e3 : Infinity;
-  const fs = $('freshStrip');
-  if (fs) {
-    fs.hidden = false;
-    fs.classList.toggle('old', postAgeH >= 4);
-    $('freshText').textContent = r.post_time
-      ? `نشرة العملات: ${ago(r.post_time)} (${fmtTime(r.post_time)}) · ${srcKindLabel}`
-      : `تحديث ${state.lastOkAt ? ago(state.lastOkAt) : '—'} · ${srcKindLabel}`;
-  }
 
   $('timesShort').textContent = r.post_time ? `التفاصيل والمصادر · آخر جلب ${state.lastOkAt ? ago(state.lastOkAt) : '—'}` : 'التفاصيل والمصادر';
   $('postTime').textContent = r.post_time ? `${fmtTime(r.post_time)} (${ago(r.post_time)})` : '—';
@@ -830,15 +784,6 @@ function updateGoldTimeLabels() {
 function updateTimeLabelsOnly() {
   const r = state.rates;
   if (r) {
-    const srcKindLabel = r.source_kind === 'manual' ? 'معتمد يدوياً' : r.source_kind === 'whatsapp' ? 'واتساب' : 'تلغرام';
-    const postAgeH = r.post_time ? (Date.now() - Date.parse(r.post_time)) / 3600e3 : Infinity;
-    const fs = $('freshStrip');
-    if (fs && !fs.hidden) {
-      fs.classList.toggle('old', postAgeH >= 4);
-      $('freshText').textContent = r.post_time
-        ? `نشرة العملات: ${ago(r.post_time)} (${fmtTime(r.post_time)}) · ${srcKindLabel}`
-        : `تحديث ${state.lastOkAt ? ago(state.lastOkAt) : '—'} · ${srcKindLabel}`;
-    }
     if ($('timesShort')) $('timesShort').textContent = r.post_time ? `التفاصيل والمصادر · آخر جلب ${state.lastOkAt ? ago(state.lastOkAt) : '—'}` : 'التفاصيل والمصادر';
     if ($('postTime')) $('postTime').textContent = r.post_time ? `${fmtTime(r.post_time)} (${ago(r.post_time)})` : '—';
     if ($('fetchTime')) $('fetchTime').textContent = state.lastOkAt ? `${fmtTime(state.lastOkAt)} (${ago(state.lastOkAt)})` : '—';
@@ -950,11 +895,14 @@ function renderStatus() {
   const staleLimit = CFG.STALE_MINUTES;
   $('quoteTime').textContent = state.rates?.post_time ? 'نشرة ' + ago(state.rates.post_time) : 'تحديث';
   let msg = '';
-  if (state.suspect) {
+  if (!state.online && state.rates) {
+    const at = state.rates.post_time || state.lastOkAt;
+    msg = 'بلا اتصال · التحويل على آخر سعر محفوظ' + (at ? ' · ' + fmtTime(at) : '');
+  } else if (!state.online) msg = 'اتصل بالإنترنت مرة لتنزيل الأسعار وحفظها على جهازك.';
+  else if (state.suspect) {
     const s = state.suspect[0];
     msg = `⚠️ المصدر نشر سعر بعيد كتير عن آخر سعر (${fmtNum(s.usd_syp.buy, 2)} / ${fmtNum(s.usd_syp.sell, 2)}). عم ننطر تأكيد، ومعروض آخر سعر موثوق.`;
-  } else if (!state.online && state.rates) msg = `⚠️ بلا إنترنت — معروضة آخر أسعار محفوظة (${ago(state.lastOkAt)}).`;
-  else if (!state.online) msg = '⚠️ ما في اتصال بالإنترنت ولا في أسعار محفوظة لسا.';
+  }
   else if (state.rates?.stale_fallback) msg = `⚠️ الخادم يعرض آخر نشرة موثوقة محفوظة (${ago(state.rates.post_time || state.lastOkAt)}) بسبب تعذّر المصادر حالياً.`;
   else if (state.rates && okAge > staleLimit) msg = `⚠️ الأسعار ما تحدّثت على جهازك ${ago(state.lastOkAt)} — اسحب لتحت للتحديث.`;
   else if (state.rates && postAgeH >= 12) msg = `⚠️ متصل، لكن آخر نشرة أسعار منشورة ${ago(state.rates.post_time)} — انتبه لتوقيت النشرة.`;
@@ -969,16 +917,17 @@ function renderStatus() {
   live.querySelector('span').textContent = !connected ? 'بلا نت' : !state.rates ? 'بانتظار السعر' : bulletinOld ? 'آخر سعر محفوظ' : 'محدّث';
 }
 
-function render(animate = false) { renderQuote(); renderTabs(); renderChips(); renderResults(animate); renderRates(animate); renderGold(animate); renderChart(); renderStatus(); }
+function render(animate = false) { renderQuote(); renderTabs(); renderChips(); renderResults(animate); renderQuoteDetails(); renderGold(animate); renderChart(); renderStatus(); }
 
 // وميض الصف الذي تغيّر سعره (أخضر للارتفاع، أحمر للانخفاض)
 function flashChanged() {
   if (reduceMotion) return;
-  const r = state.rates, p = state.prev;
-  for (const { key } of RATE_ROWS) {
-    const d = dirClass(r?.[key]?.sell, p?.[key]?.sell);
-    const row = document.querySelector(`#ratesList [data-row="${key}"]`);
-    if (d && row) { row.classList.remove('flash-up', 'flash-down'); void row.offsetWidth; row.classList.add('flash-' + d); }
+  const r = state.rates;
+  const dir = dirClass(r?.usd_syp?.buy, state.prev?.usd_syp?.buy);
+  if (dir) {
+    const quote = $('quote');
+    quote.classList.remove('flash-up', 'flash-down');
+    quote.classList.add('flash-' + dir);
   }
   const gd = dirClass(goldSyp(r, '21', 'sell'), goldSyp(state.prevG, '21', 'sell'));
   const gm = document.querySelector('#goldList .g-row.main');
@@ -1013,7 +962,7 @@ function shareCaption() {
 // نشرة نصية كاملة لخيار "نص بس" (واتساب / تلغرام) تتضمن الأسعار المفعّلة والذهب ووقت النشرة
 function shareTextBody(r) {
   const m = state.mode;
-  const lines = ['📊 أسعار السوق — تطبيق صرّاف'];
+  const lines = ['📊 نشرة صرّاف'];
   if (r.post_time) lines.push(`🕒 وقت النشرة: ${fmtTime(r.post_time)}`);
   lines.push('');
   for (const id of foreignEnabled(r)) {
@@ -1132,14 +1081,8 @@ async function checkApkUpdate(manual = false) {
   } finally { apkChecking = false; }
 }
 function openUpdModal(v) {
-  waitingInstallPerm = false;
-  apkReady = false;
   $('updVer').textContent = v.versionName || '';
   $('updNotes').textContent = v.notes || 'تحسينات وإصلاحات.';
-  $('updProgress').hidden = true;
-  $('updMsg').textContent = '';
-  $('updGo').disabled = false;
-  $('updGo').textContent = 'حدّث الآن';
   const bd = $('updBackdrop'), sh = $('updModal');
   bd.hidden = false; sh.hidden = false;
   void sh.offsetWidth;
@@ -1151,40 +1094,11 @@ function closeUpdModal() {
   bd.classList.remove('show'); sh.classList.remove('open');
   setTimeout(() => { bd.hidden = true; sh.hidden = true; }, reduceMotion ? 0 : 250);
 }
-let apkReady = false, waitingInstallPerm = false;
-async function installDownloaded() {
-  const N = P('SarrafNative');
-  const r = await N.installApk();
-  if (r.needPermission) {
-    waitingInstallPerm = true;
-    $('updMsg').textContent = 'لازم تسمح لصرّاف يثبّت التحديث: بالصفحة اللي رح تنفتح فعّل "السماح من هالمصدر"، وارجع للتطبيق، والتثبيت بيكمّل لحاله.';
-    $('updGo').textContent = 'افتح الإعدادات';
-    $('updGo').disabled = false;
-  }
-}
-async function startApkUpdate() {
-  const N = P('SarrafNative');
-  if (!N || !apkInfo) return;
-  if (waitingInstallPerm) { N.openInstallSettings().catch(() => {}); return; }
-  if (apkReady) { installDownloaded().catch(() => { apkReady = false; toast('أعد المحاولة للتنزيل'); }); return; }
-  $('updGo').disabled = true;
-  $('updProgress').hidden = false;
-  $('updMsg').textContent = 'عم ننزّل التحديث…';
-  const sub = await N.addListener('apkProgress', (p) => {
-    const pct = p.pct >= 0 ? p.pct : null;
-    $('updBar').style.width = (pct ?? 50) + '%';
-    $('updPct').textContent = pct != null ? pct + '%' : (p.bytes / 1048576).toFixed(1) + ' MB';
-  });
-  try {
-    await N.downloadApk({ url: apkInfo.apkUrl, sha256: apkInfo.sha256 || '' });
-    apkReady = true;
-    $('updMsg').textContent = 'نزل التحديث ✓';
-    await installDownloaded();
-  } catch (e) {
-    $('updMsg').textContent = 'ما زبط التنزيل (' + (e?.message || 'تأكد من النت') + '). التطبيق بيكمّل شغل عادي، وبتقدر تجرّب بعدين.';
-    $('updGo').disabled = false;
-    $('updGo').textContent = 'جرّب مرة تانية';
-  } finally { sub?.remove?.(); }
+// Only open the signed release's public page. Never pass a remote APK URL to the installer.
+function startApkUpdate() {
+  const tag = /^\d+\.\d+\.\d+$/.test(apkInfo?.versionName) ? 'tag/v' + apkInfo.versionName : 'latest';
+  closeUpdModal();
+  openExternal('https://github.com/abdulsalamtalaj-web/sarraf/releases/' + tag);
 }
 
 // ================= تحديث هوائي للواجهة عبر الـ Worker (اختياري) =================
@@ -1973,7 +1887,7 @@ function init() {
   $('checkUpdBtn').addEventListener('click', () => { closeDrawer(); checkApkUpdate(true); });
   $('updGo').addEventListener('click', () => startApkUpdate());
   $('updLater').addEventListener('click', () => { if (apkInfo) store.set(LS.updSkip, apkInfo.versionCode); closeUpdModal(); });
-  $('updBackdrop').addEventListener('click', () => { if (!apkReady) closeUpdModal(); });
+  $('updBackdrop').addEventListener('click', () => { closeUpdModal(); });
   $('appVersion').addEventListener('click', onVersionTap);
 
   // الإعدادات (المصدر: مخفية إلا بعد 7 نقرات على الإصدار)
@@ -2053,7 +1967,13 @@ function init() {
   }
 
   window.addEventListener('online', () => { state.online = true; failStreak = 0; renderStatus(); startPrices(); loadTip(); });
-  window.addEventListener('offline', () => { feed.stop(); state.online = false; renderStatus(); });
+  window.addEventListener('offline', () => {
+    ++fetchSeq;
+    feed.stop();
+    state.online = false;
+    renderStatus();
+    syncFromBackground();
+  });
   window.addEventListener('unhandledrejection', (e) => { console.warn('async err', e?.reason); e.preventDefault?.(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { feed.stop(); return; }
@@ -2061,7 +1981,6 @@ function init() {
     checkOpenFromUpdateNotification();
     if (!feed.start() && Date.now() - lastAttemptAt >= nextDelay() - 5000) refresh();
     if (currentView === 'settings') fillSettings();
-    if (waitingInstallPerm && apkReady) { waitingInstallPerm = false; installDownloaded(); }
   });
   setInterval(() => { if (!document.hidden) updateTimeLabelsOnly(); }, 30000);
 
@@ -2073,7 +1992,8 @@ function init() {
   setupVideoBubble();
   render(false);
   // مزامنة فورية من الخلفية ثم تحديث مباشر بدون تجميد الإطلاق
-  syncFromBackground().finally(startPrices);
+  // Don't block networking on a slow native read, or discard its offline result.
+  Promise.race([syncFromBackground(), new Promise(resolve => setTimeout(resolve, 600))]).finally(startPrices);
   if (isNative) setupActivity(store, CFG.LIVE_URL);
   // تأخير المهام الثانوية بشكل متدرّج حتى لا تتزاحم عند الإطلاق خصوصاً عند ضعف الشبكة
   setTimeout(() => loadTip(), 600);

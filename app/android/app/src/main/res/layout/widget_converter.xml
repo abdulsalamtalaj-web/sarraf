@@ -1,0 +1,27 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:layoutDirection="rtl"
+    android:background="@drawable/widget_bg" android:paddingStart="11dp"
+    android:paddingEnd="11dp" android:paddingTop="5dp" android:paddingBottom="5dp">
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:id="@+id/wc_title" android:text="محوّل العملات"/>
+        <TextView style="@style/MarketCell.Label" android:id="@+id/wc_time" android:text="آخر سعر محفوظ"/>
+        <TextView style="@style/MarketRefresh" android:id="@+id/wc_refresh"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow" android:layout_weight="1.4">
+        <TextView style="@style/MarketCell" android:id="@+id/wc_currency" android:text="USD  ▾"
+            android:background="@drawable/widget_tile" android:layout_marginEnd="5dp"/>
+        <TextView style="@style/MarketCell" android:id="@+id/wc_amount" android:text="100  ✎"
+            android:layout_weight="1.6" android:background="@drawable/widget_tile"/>
+        <TextView style="@style/MarketCell" android:id="@+id/wc_mode" android:text="شراء ⇄"
+            android:textDirection="rtl" android:background="@drawable/widget_tile" android:layout_marginStart="5dp"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:id="@+id/wc_label1" android:text="ليرة جديدة"/>
+        <TextView style="@style/MarketCell" android:id="@+id/wc_value1" android:gravity="left|center_vertical" android:layout_weight="1.6"/>
+    </LinearLayout>
+    <LinearLayout style="@style/MarketRow">
+        <TextView style="@style/MarketCell.Title" android:id="@+id/wc_label2" android:text="ليرة قديمة"/>
+        <TextView style="@style/MarketCell" android:id="@+id/wc_value2" android:gravity="left|center_vertical" android:layout_weight="1.6"/>
+    </LinearLayout>
+</LinearLayout>

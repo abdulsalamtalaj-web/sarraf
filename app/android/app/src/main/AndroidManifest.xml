@@ -40,6 +40,16 @@
             </intent-filter>
         </receiver>
 
+        <activity android:name=".ConverterAmountActivity" android:exported="false"
+            android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog.Alert" />
+        <receiver android:name=".ConverterWidget" android:exported="false" android:label="صرّاف – محوّل العملات (4×2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_converter_info" />
+        </receiver>
+
         <!-- ويدجت صغيرة 2×1: الدولار (شراء ومبيع) -->
         <receiver android:name=".RatesWidgetSmall" android:exported="false" android:label="صرّاف – الدولار (2×1)">
             <intent-filter>
@@ -92,9 +102,6 @@
     <!-- الإشعار الصباحي بالوقت المحدد بالضبط (أندرويد 12+: المستخدم بيقدر يسحبها، والتطبيق بيشرحله كيف يرجّعها) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- تحديث التطبيق من جوا التطبيق (تنزيل APK من GitHub وفتح شاشة التثبيت) -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
     <!-- صلاحيات تضيفها إضافة background-runner ولا يحتاجها التطبيق: نحذفها لحماية خصوصية المستخدم -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />

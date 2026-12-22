@@ -20,6 +20,12 @@
         <button id="livePill" type="button" class="live press" title="اضغط للتحديث الآن"><i></i><span>محدّث</span></button>
       </div>
       <div class="top-actions">
+        <button id="themeToggle" type="button" class="icon-btn press" aria-label="تفعيل الوضع الليلي">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path class="moon" d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+          </svg>
+        </button>
         <button id="menuBtn" class="icon-btn press" aria-label="القائمة" aria-controls="drawer" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
         </button>
@@ -112,22 +118,8 @@
         </div>
       </section>
 
-      <!-- ===== أسعار السوق ===== -->
-      <section id="ratesCard" class="card list-card enter">
-        <div class="card-head">
-          <h2>أسعار السوق</h2>
-          <div class="rates-cols"><span class="col-b">شراء</span><span class="sep">·</span><span class="col-s">مبيع</span></div>
-        </div>
-        <div id="freshStrip" class="fresh-strip" hidden>
-          <span id="freshDot" class="f-dot"></span>
-          <span id="freshText">—</span>
-        </div>
+      <section class="card list-card enter" id="quoteDetails" hidden>
         <div id="disagreeNote" class="note" hidden></div>
-        <div id="ratesList"></div>
-        <div id="remitBox" hidden>
-          <div class="sub-head">عملات الحوالات <span class="tag">محسوب</span></div>
-          <div id="remitList"></div>
-        </div>
         <button id="timesBtn" class="times press" aria-expanded="false">
           <span id="timesShort">—</span>
           <span class="chev" aria-hidden="true">⌄</span>
@@ -220,7 +212,6 @@
     <nav class="dock" aria-label="التنقل السريع">
       <button class="press" data-jump="top"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-7H9v7H3Z"/></svg>الرئيسية</button>
       <button class="press" data-jump="convert"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 7h6M9 12h1m4 0h1m-6 5h1m4 0h1"/></svg>المحوّل</button>
-      <button class="press" data-jump="rates"><svg viewBox="0 0 24 24"><path d="M4 20V11m5 9V5m6 15v-7m5 7V3"/></svg>السوق</button>
       <button class="press" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h7m5 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>الإعدادات</button>
     </nav>
   </div>
@@ -237,8 +228,8 @@
         <label class="switch-row" style="margin:4px 8px">مظهر التطبيق
           <select id="appearance" class="theme-choice">
             <option value="system">حسب الجهاز</option>
-            <option value="day">أزرق ضبابي</option>
-            <option value="night">بترولي مطفّي</option>
+            <option value="day">نهاري · أزرق ضبابي</option>
+            <option value="night">ليلي · أخضر زمردي</option>
           </select>
         </label>
         <p class="muted small">الويدجت تتبع الوضع الفاتح أو الداكن للجهاز.</p>
@@ -407,10 +398,9 @@
     <div class="sheet-grip" aria-hidden="true"></div>
     <h2>في تحديث جديد ✨ <span id="updVer" class="tag num-font"></span></h2>
     <div id="updNotes" class="upd-notes"></div>
-    <div id="updProgress" class="upd-progress" hidden><div class="upd-track"><i id="updBar"></i></div><span id="updPct" class="muted small num-font"></span></div>
-    <p id="updMsg" class="muted small upd-msg"></p>
+    <p class="muted small">بتفتح صفحة الإصدار على GitHub. حمّل ملف sarraf.apk من قسم Assets وخلي فحص Google Play Protect مفعّل.</p>
     <div class="row-btns">
-      <button id="updGo" class="primary press">حدّث الآن</button>
+      <button id="updGo" class="primary press">صفحة الإصدار</button>
       <button id="updLater" class="ghost press">لاحقاً</button>
     </div>
   </div>

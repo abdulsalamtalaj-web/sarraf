@@ -13,7 +13,7 @@ public class RatesWidget extends AppWidgetProvider {
 
     public static final String ACTION_REFRESH = "com.liraconverter.app.WIDGET_REFRESH";
 
-    /** تحديث كل الويدجتات الأربعة معاً */
+    /** تحديث كل الويدجتات معاً */
     public static void updateAll(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] big = m.getAppWidgetIds(new ComponentName(c, RatesWidget.class));
@@ -24,6 +24,8 @@ public class RatesWidget extends AppWidgetProvider {
         if (bar != null && bar.length > 0) RatesWidgetBar.render(c, m, bar, false);
         int[] full = m.getAppWidgetIds(new ComponentName(c, RatesWidgetFull.class));
         if (full != null && full.length > 0) RatesWidgetFull.render(c, m, full, false);
+        int[] converter = m.getAppWidgetIds(new ComponentName(c, ConverterWidget.class));
+        if (converter != null && converter.length > 0) ConverterWidget.render(c, m, converter, false);
     }
 
     /** إظهار حالة "جاري التحديث…" على جميع الويدجتات فوراً عند ضغط ↻ */
@@ -37,6 +39,8 @@ public class RatesWidget extends AppWidgetProvider {
         if (bar != null && bar.length > 0) RatesWidgetBar.render(c, m, bar, true);
         int[] full = m.getAppWidgetIds(new ComponentName(c, RatesWidgetFull.class));
         if (full != null && full.length > 0) RatesWidgetFull.render(c, m, full, true);
+        int[] converter = m.getAppWidgetIds(new ComponentName(c, ConverterWidget.class));
+        if (converter != null && converter.length > 0) ConverterWidget.render(c, m, converter, true);
     }
 
     static PendingIntent openApp(Context c, int req) {

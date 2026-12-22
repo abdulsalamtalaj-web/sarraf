@@ -8,4 +8,5 @@
     <string name="widget_bar_desc">شريط سريع: الدولار والتركي وغرام الذهب 21 بالدولار</string>
     <string name="widget_desc">أسعار العملات مع حركة الشراء وغرام الذهب 21</string>
     <string name="widget_full_desc">لوحة السوق الكاملة: الدولار والتركي واليورو والذهب بكل عياراته بالدولار</string>
+    <string name="widget_converter_desc">اضغط على المبلغ لتعديله، وعلى العملة لتبديلها. التحويل يعمل بآخر سعر محفوظ.</string>
 </resources>

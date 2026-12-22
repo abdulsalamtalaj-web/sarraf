@@ -14,10 +14,10 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     static void colorBars(android.app.Activity activity, boolean night) {
         android.view.Window window = activity.getWindow();
-        int color = Color.parseColor(night ? "#203E42" : "#B9CFDF");
+        int color = Color.parseColor(night ? "#052A1C" : "#B9CFDF");
         window.getDecorView().setBackgroundColor(color);
         window.setStatusBarColor(color);
-        window.setNavigationBarColor(android.os.Build.VERSION.SDK_INT >= 26 ? color : Color.parseColor("#203E42"));
+        window.setNavigationBarColor(android.os.Build.VERSION.SDK_INT >= 26 ? color : Color.parseColor("#052A1C"));
         androidx.core.view.WindowInsetsControllerCompat ctl = WindowCompat.getInsetsController(window, window.getDecorView());
         ctl.setAppearanceLightStatusBars(!night);
         ctl.setAppearanceLightNavigationBars(!night);

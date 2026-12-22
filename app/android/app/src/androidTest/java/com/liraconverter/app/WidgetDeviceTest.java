@@ -19,9 +19,9 @@ public class WidgetDeviceTest {
     private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
     @Test public void layoutsCanReceivePricesOnThisHost() {
-        int[] layouts = { R.layout.widget_small, R.layout.widget_rates, R.layout.widget_full, R.layout.widget_bar };
-        int[] prices = { R.id.ws_buy, R.id.w_usd_b, R.id.wf_usd_b, R.id.wb_usd_pair };
-        int[] buttons = { R.id.ws_refresh, R.id.w_refresh, R.id.wf_refresh, R.id.wb_refresh };
+        int[] layouts = { R.layout.widget_small, R.layout.widget_rates, R.layout.widget_full, R.layout.widget_bar, R.layout.widget_converter };
+        int[] prices = { R.id.ws_buy, R.id.w_usd_b, R.id.wf_usd_b, R.id.wb_usd_pair, R.id.wc_value1 };
+        int[] buttons = { R.id.ws_refresh, R.id.w_refresh, R.id.wf_refresh, R.id.wb_refresh, R.id.wc_refresh };
         InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
             for (int i = 0; i < layouts.length; i++) {
                 RemoteViews remote = new RemoteViews(context.getPackageName(), layouts[i]);
