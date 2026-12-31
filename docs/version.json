@@ -1,7 +1,8 @@
 {
-  "versionCode": 23,
-  "versionName": "3.3.13",
-  "apkUrl": "https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v3.3.13/sarraf.apk",
-  "notes": "رجع التحديث من داخل صرّاف مع شريط التنزيل والتحقق من الإصدار والتوقيع قبل تأكيد التثبيت في أندرويد",
-  "date": "2026-12-22T01:04:44.389Z"
+  "versionCode": 34,
+  "versionName": "4.4",
+  "apkUrl": "https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v4.4.0/sarraf.apk",
+  "sha256": "4a0d6b2dcf1b51bf6ce40d6555e599effb885c95ce0d9589e3ac9b1131b63a63",
+  "notes": "تحسين دقة أسعار العملات والذهب وتنظيم الإعدادات وتطوير المحفظة والتنبيهات",
+  "date": "2026-12-31T05:02:51.281958+00:00"
 }
