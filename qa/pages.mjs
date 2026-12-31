@@ -35,6 +35,7 @@ js=cut(js,"$('appVersion').addEventListener","$('notifyEnabled').addEventListene
 js=cut(js,'let unlockedUntil=','function allAlerts()');
 js=cut(js,"$('gateForm').onsubmit","$('closeMarket').onclick");
 js=cut(js,"$('recover44').onclick","$('urgent44').checked");
+js=js.replace("openSettingsGroup('notifySection')","openSettingsGroup('watchCard')");
 js=js.replace(/^.*(?:if\(unlocked\(\)\)showAudit|\$\('(?:sourceSection|apiUrl|channels)'\)|if\(CFG.WEB_PREVIEW\)setupPush).*$/gm,'')
  .replace("register('/sw.js')","register('./sw.js',{scope:'./',updateViaCache:'none'})")
  .replace("icon:'/app192.png'","icon:'./app192.png'")

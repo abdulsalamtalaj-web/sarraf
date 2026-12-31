@@ -1,5 +1,5 @@
 // Only the public shell. Quotes, history and user data stay outside this cache.
-const base=self.registration.scope, key='sarraf-app-'+"2980c787fb03";
+const base=self.registration.scope, key='sarraf-app-'+"d99a65b49051";
 const files=["app.js","app180.png","app192.png","app512.png","fonts/manrope-500.woff2","fonts/manrope-700.woff2","fonts/plex-arabic-400.woff2","fonts/plex-arabic-700.woff2","fonts/plex-latin-400.woff2","fonts/plex-latin-700.woff2","img/flags/ae.svg","img/flags/eu.svg","img/flags/jo.svg","img/flags/kw.svg","img/flags/sa.svg","img/flags/sy.svg","img/flags/tr.svg","img/flags/us.svg","img/logo-symbol.png","img/logo.png","./","manifest.webmanifest","privacy.html","style.css"].map(x=>new URL(x,base).href);
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(key);
