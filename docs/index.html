@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>صرّاف – سعر الدولار والتركي والذهب بسوريا</title>
 <meta name="description" content="صرّاف: تطبيق مجاني لأسعار الدولار والليرة التركية واليورو والذهب بالسوق السورية، مع تحويل بين الليرة الجديدة والقديمة." />
-<meta property="og:title" content="صرّاف – حمّله ببلاش" />
-<meta property="og:description" content="سعر الدولار والتركي والذهب بسوريا، لحظة بلحظة. مجاني وبدون إعلانات." />
+<meta property="og:title" content="صرّاف | أسعار العملات والذهب في سوريا" />
+<meta property="og:description" content="سعر الدولار والتركي والذهب بسوريا. مجاني وبدون إعلانات." />
 <meta property="og:image" content="https://abdulsalamtalaj-web.github.io/sarraf/logo.png" />
 <meta name="theme-color" content="#0A1410" />
 <link rel="icon" href="logo.png" />
@@ -42,6 +42,12 @@
   .muted { color: var(--ink-3); font-size: 14px; }
   a.link { color: var(--ink-3); }
   footer { color: var(--ink-3); font-size: 13px; text-align: center; padding-bottom: 24px; }
+  .web { color:#dffff0; background:linear-gradient(145deg,#126747,#074333); box-shadow:inset 0 0 0 1px #57ba8a88; }
+  .web svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .guide{color:var(--ink-2);margin:-12px 0 0;font-size:14px}
+  .guide b{color:#9ce6c0}
+  details summary{cursor:pointer;font-weight:bold}
+  .card ol {padding-inline-start:20px}
 </style>
 </head>
 <body>
@@ -50,7 +56,9 @@
   <h1>صرّاف</h1>
   <p class="tag">سعر الدولار والتركي والذهب بسوريا، ببلاش وبلا إعلانات</p>
 
-  <a class="dl" id="dl" href="https://github.com/abdulsalamtalaj-web/sarraf/releases/latest/download/sarraf.apk">⬇ حمّل صرّاف</a>
+  <a class="dl web" href="./app/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>افتح صرّاف على الويب</a>
+  <p class="guide"><b>للآيفون</b> افتح صرّاف في Safari واضغط «مشاركة» ثم «إضافة إلى الشاشة الرئيسية».</p>
+  <a class="dl" id="dl" href="https://github.com/abdulsalamtalaj-web/sarraf/releases/latest/download/sarraf.apk">حمّل صرّاف للأندرويد</a>
   <div class="ver" id="ver">أندرويد 6 وأحدث</div>
 
   <section class="card feat">
@@ -59,15 +67,15 @@
       <li>سعر الدولار والتركي واليورو بالليرة الجديدة والقديمة، شراء ومبيع</li>
       <li>الذهب: عيار 21 و18 و24 والليرة الذهب والأونصة، مع حاسبة</li>
       <li>تحويل قديم ⇄ جديد والمبلغ بالكلمات</li>
-      <li>إشعارات بالأوقات اللي بتختارها، وتنبيه إذا تغيّر السعر</li>
-      <li>ويدجت للمحوّل والأسعار، بتشتغل بلا نت بآخر سعر محفوظ</li>
+      <li>محفظتي لحساب التكلفة والربح بالسوري والدولار والتركي</li>
+      <li>تنبيهات عند تغيّر السعر والصفحة مفتوحة، وويدجت ومواعيد إشعارات على أندرويد</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>كيف بثبّته؟</h2>
+    <h2>كيف بثبّته على أندرويد؟</h2>
     <ol>
-      <li>اضغط "حمّل صرّاف" وانطر لحتى يخلص التنزيل.</li>
+      <li>اضغط «حمّل صرّاف للأندرويد» وانطر لحتى يخلص التنزيل.</li>
       <li>افتح الملف <b>sarraf.apk</b>.</li>
       <li>خلّي فحص Google Play Protect مفعّل. إذا ظهر تحذير خطر، أوقف التثبيت وتواصل معنا.</li>
       <li>اضغط "تثبيت". من الإصدار 3.3.13 فيك تنزّل التحديث من داخل صرّاف وتؤكّد التثبيت بشاشة أندرويد.</li>
