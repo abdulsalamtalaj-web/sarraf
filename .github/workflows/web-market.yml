@@ -1,0 +1,51 @@
+name: Sarraf web prices
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['qa/web-market.mjs', '.github/workflows/web-market.yml', 'worker/src/**']
+permissions:
+  contents: write
+concurrency:
+  group: sarraf-web-market
+  cancel-in-progress: false
+jobs:
+  prices:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci --prefix worker --omit=dev --ignore-scripts --no-fund --no-audit
+      - name: Get previous public prices
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code --heads "$url" refs/heads/web-market > /dev/null; then
+            git clone -q --depth 1 --single-branch --branch web-market "$url" market
+          else
+            test "$?" = 2
+            git init -q -b web-market market
+            git -C market remote add origin "$url"
+          fi
+      - run: node qa/web-market.mjs market
+      - name: Publish validated data on the isolated web-market branch
+        working-directory: market
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add rates.json
+          if test -f history.json; then git add history.json; fi
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'تحديث أسعار صرّاف للويب'
+          git -c 'credential.helper=!gh auth git-credential' push origin HEAD:refs/heads/web-market
