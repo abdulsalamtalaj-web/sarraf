@@ -43,7 +43,7 @@ public class WidgetUpdateTest {
 
     private JSONObject quote(long when, double buy) throws Exception {
         String time = Instant.ofEpochMilli(when).toString();
-        return new JSONObject().put("parser_v", 2).put("post_time", time).put("fetched", time)
+        return new JSONObject().put("parser_v", 3).put("post_time", time).put("fetched", time)
             .put("usd_syp", new JSONObject().put("buy", buy).put("sell", buy + 1));
     }
 
@@ -74,7 +74,8 @@ public class WidgetUpdateTest {
             TextView price = view.findViewById(prices[i]);
             TextView label = view.findViewById(times[i]);
             assertTrue(price.getText().toString().contains(i == 4 ? "14,850" : "148.5"));
-            assertTrue(label.getText().toString().contains(SarrafData.timeOf(now)));
+            assertEquals("صرّاف", label.getText().toString());
+            assertFalse(label.getText().toString().contains(SarrafData.timeOf(now)));
             if (!measure) continue;
             int w = Math.round((i == 0 ? 140 : 295) * density), h = Math.round(heights[i] * density);
             view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),

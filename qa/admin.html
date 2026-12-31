@@ -1,0 +1,103 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>صرّاف | إدارة المصادر</title><link rel="stylesheet" href="/style.css">
+<style>main{max-width:680px}input,button{padding:12px;font:inherit;border-radius:12px}input{max-width:100%}button{cursor:pointer}article{padding:12px 0;border-bottom:1px solid var(--hair)}.rowx{display:flex;align-items:center;gap:10px}.rowx b{flex:1}small{font-size:14px}input[type=number]{width:45%}a{color:inherit}</style>
+<main><a href="/">العودة إلى صرّاف</a><h1>إدارة مصادر الموقع</h1><p id="layoutWarning" role="alert"></p>
+<form class="card" id="login"><label>كلمة سر المطوّر <input type="password" autocomplete="current-password" required id="pass"></label> <button class="primary">دخول</button></form>
+<p role="status" id="info"></p>
+<section id="panel" class="card" hidden><h2>أولوية المصادر عند التعادل</h2><p>تبقى الأولوية للنشرة الأحدث المتوافقة مع مصادر مستقلة. يُحسب الموقع وقناته مرة واحدة.</p><div id="list"></div>
+<label><input type="checkbox" id="wa"> واتساب</label> <small id="waState"></small>
+<details class="wallet-info"><summary>تدقيق النشرات وعيارات الذهب</summary>
+<div id="auditList"></div><h3>آخر 576 عيّنة فحص</h3>
+<p>تُحفظ عينة عند فحص الأسعار مرة واحدة كحد أقصى كل خمس دقائق. الفترات التي لا يتوفر فيها فحص تبقى فارغة.</p>
+<p id="summary" role="status"></p><button class="ghost" id="check">تحديث</button> <button id="report" class="ghost" disabled>تنزيل التقرير</button>
+</details><h3>سعر يدوي مؤقت للدولار</h3><p>ينتهي بعد 15 دقيقة. اترك الحقلين فارغين لإلغاء الاعتماد اليدوي.</p>
+<input type="number" id="buy" placeholder="شراء" step="any"> <input type="number" id="sell" placeholder="مبيع" step="any">
+<p id="manualState"></p><button id="save" class="primary">حفظ للموقع التجريبي</button> <button id="exit" class="ghost">خروج</button></section>
+</main><script>
+const $=id=>document.getElementById(id);
+let session='', rows=[];
+function draw(){
+ $('list').replaceChildren();
+ rows.forEach((q,i)=>{
+   const box=document.createElement('article'), line=document.createElement('div');line.className='rowx';
+   const check=document.createElement('input');check.type='checkbox';check.checked=q.on;check.onchange=()=>q.on=check.checked;
+   const name=document.createElement('b');name.textContent=q.name;
+   line.append(check,name);
+   for(const n of [-1,1]){
+    const b=document.createElement('button');b.textContent=n<0?'↑':'↓';b.disabled=!rows[i+n];b.onclick=()=>{[rows[i],rows[i+n]]=[rows[i+n],rows[i]];draw()};line.append(b);
+   }
+   const msg=document.createElement('small');msg.textContent=q.msg;
+   box.append(line,msg);$('list').append(box);
+ });
+}
+async function refresh(body){
+ try{
+ const res=await fetch('/manage',{method:body?'POST':'GET',headers:{'X-Sarraf-Session':session,'Content-Type':'application/json'},body:body&&JSON.stringify(body),redirect:'error'});
+ if(res.status===401){$('panel').hidden=true;$('login').hidden=false;throw Error('انتهت الجلسة، سجّل الدخول مجدداً');}
+ if(!res.ok)throw Error('تحقق من المصادر وأرقام الشراء والمبيع');
+ const d=await res.json(), order=d.policy?.order||d.names;
+ $('panel').hidden=false;$('login').hidden=true;$('wa').disabled=!d.wa;$('wa').checked=d.wa&&d.policy?.wa!==false;
+ $('waState').textContent=d.wa?'جاهز':'بانتظار ربط خدمة واتساب';
+ $('info').textContent=body?'تم الحفظ. أعد فتح الصفحة الرئيسية لتحديث الأسعار.':'آخر مصدر مختار • '+(d.latest||'بانتظار أول نشرة');
+ rows=[...order,...d.names.filter(n=>!order.includes(n))].map(name=>{
+  const r=d.status?.rows.find(q=>q.channel===name),score=d.quality?.[name]?.score;
+  const note=r?.ok?r.usd_syp.buy+' / '+r.usd_syp.sell+' · '+new Date(r.post_time).toLocaleString('ar-SY',{timeZone:'Asia/Damascus'}):r?.error||'لا توجد قراءة';
+  return {name,on:order.includes(name),msg:note+(score!=null?' · مؤشر أداء '+Math.round(score*100)+'%':'')};
+ });draw();
+ audit(d.status);
+ document.getElementById('layoutWarning').textContent=Object.entries(d.status?.layout||{}).filter(([,v])=>v.count>=2&&Date.now()-v.t<86400000).map(([k,v])=>'⚠ راجع قالب '+(k==='usd'?'الدولار':'الذهب')+' بعد تعذّر قراءة '+v.count+' صور متتالية.').join(' ');await loadReport();
+ $('manualState').textContent=d.policy?.override?.until>Date.now()?'اعتماد يدوي حتى '+new Date(d.policy.override.until).toLocaleTimeString('ar-SY'):'الاختيار تلقائي';
+ }catch(e){$('info').textContent=e.message}
+}
+const time=t=>t?new Date(t).toLocaleString('ar-SY',{timeZone:'Asia/Damascus'}):'بدون توقيت';
+function audit(status){
+ const box=$('auditList');box.replaceChildren();
+ const note=text=>{const p=document.createElement('p');p.textContent=text;box.append(p)};
+ const states={conflict:'اختلاف',cached:'محفوظ',single:'مصدر واحد',verified:'متوافق',stale:'قديم',derived:'محسوب'};
+ for(const k of [24,21,18]){
+   const q=status?.grades?.[k];
+   note('عيار '+k+' · '+(q?[q.source,states[q.status]||q.status,time(q.post_time)].join(' · '):'بانتظار نشرة'));
+ }
+ for(const row of status?.rows||[]){
+  for(const p of row.photos||[]){
+    const link=document.createElement('a');link.href='https://t.me/syp2day/'+encodeURIComponent(p.id);
+    link.target='_blank';link.rel='noopener noreferrer';link.textContent='صورة '+(p.kind==='gold'?'الذهب':'الدولار')+' رقم '+p.id;
+    box.append(link);note(time(p.time));
+    if(!p.decision?.parts)note(p.reason||'قرار الاعتماد غير مسجّل');
+    for(const [key,item] of Object.entries(p.decision?.parts||{})){
+      const usd=key==='usd_syp',q=usd?p.pair:p.gram?.[key.slice(5)];
+      note([usd?'الدولار':'عيار '+key.slice(5),q?'شراء '+q.buy+' · مبيع '+q.sell:'',item.reason].filter(Boolean).join(' · '));
+    }
+  }
+ }
+ for(const x of status?.ignored||[])note([x.channel,x.karat||x.pair,x.reason].join(' · '));
+}
+let result;
+async function loadReport(){
+ $('report').disabled=true;
+ try{
+  const r=await fetch('/audit',{headers:{'X-Sarraf-Session':session},cache:'no-store',redirect:'error'});
+  if(!r.ok)throw Error();
+  result=await r.json();
+  $('summary').textContent=result.count?['العينات '+result.count,'فترات بلا عينة (٥ دقائق) '+result.missing,'اختلاف الدولار '+result.disagreements,'اختلاف عيار '+result.grades,'قديمة أو متعذرة '+result.stale,'من '+time(result.started),'إلى '+time(result.latest)].join(' · '):'بانتظار أول فحص.';
+  $('report').disabled=!result.count;
+ }catch{$('summary').textContent='تعذّر جلب تقرير الفحص.'}
+}
+$('check').onclick=loadReport;
+$('report').onclick=()=>{
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+ a.download='Sarraf-checks-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+$('login').onsubmit=async e=>{
+ e.preventDefault();
+ const password=$('pass').value;$('pass').value='';
+ try{
+ const r=await fetch('/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password}),redirect:'error'});
+ if(!r.ok)throw Error(r.status===429?'انتظر دقيقة قبل المحاولة':r.status===401?'كلمة السر غير صحيحة':'تعذّر تسجيل الدخول');
+ session=(await r.json()).key;
+ await refresh();
+ setTimeout(()=>location.reload(),300000);
+ }catch(err){$('info').textContent=err.message}
+};
+$('exit').onclick=async()=>{try{await fetch('/manage',{method:'DELETE',headers:{'X-Sarraf-Session':session}})}finally{location.reload()}};
+$('save').onclick=()=>refresh({order:rows.filter(q=>q.on).map(q=>q.name),wa:$('wa').checked,manual:$('buy').value||$('sell').value?{buy:+$('buy').value,sell:+$('sell').value}:null});
+</script></html>

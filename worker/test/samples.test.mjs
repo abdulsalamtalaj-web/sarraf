@@ -131,8 +131,9 @@ await checkAsync('القناتان متفقتان → بدون تنبيه، وا
   assert.deepEqual(r.remit.sar_syp, { buy: 38.9333, sell: 39.2, per_usd: 3.75 });
   assert.ok(r.remit.kwd_syp.buy > 400);
 });
+const fixtureNow=new Date().toISOString();
 await checkAsync('فرق أكبر من 2% → disagree مع السعرين', async () => {
-  const pages = { a: page(['2026-11-13T07:00:00Z', usdMsg(146, 147)]), b: page(['2026-11-13T07:00:00Z', usdMsg(151, 152)]) };
+  const pages = { a: page([fixtureNow, usdMsg(146, 147)]), b: page([fixtureNow, usdMsg(151, 152)]) };
   const r = await buildRates(['a', 'b'], async (c) => pages[c], fx, { fetchGoldOunce: noGold });
   assert.ok(r.disagree);
   assert.equal(r.disagree.values.length, 2);
@@ -145,7 +146,7 @@ await checkAsync('قفزة 20% بدون تأكيد → مرفوضة', async () =
   assert.equal(r.rejected[0].channel, 'a');
 });
 await checkAsync('قفزة 20% أكّدتها القناة التانية → مقبولة', async () => {
-  const pages = { a: page(['2026-11-13T07:00:00Z', usdMsg(176, 177)]), b: page(['2026-11-13T07:00:00Z', usdMsg(176.5, 177.5)]) };
+  const pages = { a: page([fixtureNow, usdMsg(176, 177)]), b: page([fixtureNow, usdMsg(176.5, 177.5)]) };
   const r = await buildRates(['a', 'b'], async (c) => pages[c], fx, { fetchGoldOunce: noGold, last: { usd_syp: { buy: 146, sell: 147 } } });
   assert.ok(!r.error);
   assert.equal(r.confirmed_by, 'b');
@@ -156,11 +157,10 @@ await checkAsync('القناة الأولى قفزة مرفوضة والتاني
   assert.equal(r.source, 'b');
   assert.equal(r.rejected[0].channel, 'a');
 });
-await checkAsync('قفزة مؤكدة بنشرتين متتاليتين بنفس القناة (القناة التانية معطلة) → مقبولة', async () => {
+await checkAsync('النشرتان من قناة واحدة لا تؤكدان القفزة', async () => {
   const pages = { a: page(['2026-11-13T06:00:00Z', usdMsg(175, 176)], ['2026-11-13T07:00:00Z', usdMsg(176, 177)]) };
   const r = await buildRates(['a', 'b'], async (c) => { if (!pages[c]) throw new Error('down'); return pages[c]; }, fx, { fetchGoldOunce: noGold, last: { usd_syp: { buy: 146, sell: 147 } } });
-  assert.ok(!r.error, r.error);
-  assert.match(r.confirmed_by, /نشرتين/);
+  assert.ok(r.error && r.rejected?.length===1);
 });
 await checkAsync('أحدث نشرة مع النشرة السابقة', async () => {
   const p = parseChannelPage(page(['2026-11-13T06:00:00Z', usdMsg(145, 146)], ['2026-11-13T07:00:00Z', 'خبر'], ['2026-11-13T08:00:00Z', usdMsg(146, 147)]));

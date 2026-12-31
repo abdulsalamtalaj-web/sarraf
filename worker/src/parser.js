@@ -52,8 +52,12 @@ export function parseNumber(s) {
   return Number.isFinite(v) ? v : null;
 }
 // كل الأرقام في نص
-function allNumbers(s) {
-  return (normalizeDigits(s).match(/\d(?:[\d.,]*\d)?/g) || []).map(interpret).filter(Number.isFinite);
+function pairNumber(token, pair) {
+  if (pair === 'try_syp' && /^\d{1,2}[.,]\d{3}$/.test(token)) return Number(token.replace(',', '.'));
+  return interpret(token);
+}
+function allNumbers(s, pair) {
+  return (normalizeDigits(s).match(/\d(?:[\d.,]*\d)?/g) || []).map(x=>pairNumber(x,pair)).filter(Number.isFinite);
 }
 
 function htmlToText(html) {
@@ -140,7 +144,7 @@ function collect(text) {
       const p = detectPair(line);
       if (p) cur = p;
       else if (OTHER.test(line)) { cur = null; continue; } // عنوان عملة أخرى: تجاهل ما تحته
-      const nums = allNumbers(line.replace(/\d{1,2}[:/]\d{2}(?:[:/]\d{2,4})?/g, '')); // بدون أوقات وتواريخ
+      const nums = allNumbers(line.replace(/\d{1,2}[:/]\d{2}(?:[:/]\d{2,4})?/g, ''), cur); // بدون أوقات وتواريخ
       if (cur && nums.length === 2 && (p || c)) {
         put(cur, 'buy', Math.min(...nums));
         put(cur, 'sell', Math.max(...nums));
@@ -163,7 +167,8 @@ function collect(text) {
       else if (OTHER.test(head)) { cur = null; continue; }
       if (!isBuy && !isSell) continue;
       if (!cur) continue;
-      const num = parseNumber(seg.replace(KW_RE, ''));
+      const token = seg.replace(KW_RE, '').match(/\d(?:[\d.,]*\d)?/);
+      const num = token ? pairNumber(token[0],cur) : null;
       if (num == null) continue;
       put(cur, isBuy ? 'buy' : 'sell', num);
     }
@@ -184,7 +189,7 @@ function validPairs(r) {
 
 // تحليل نص رسالة واحدة. يرجع null إذا لم تكن نشرة أسعار صالحة.
 // النشرات المقسّمة حسب المدن: دمشق افتراضياً، وإلا القسم العام، وإلا أول مدينة صالحة.
-export function parseBulletin(text, preferCity = 'damascus') {
+export function parseBulletin(text, preferCity = 'damascus', allowPartial = false) {
   const buckets = collect(text);
   const order = [preferCity, '_', ...Object.keys(buckets)];
   for (const key of order) {
@@ -193,7 +198,7 @@ export function parseBulletin(text, preferCity = 'damascus') {
     const merged = key === '_' ? buckets._ : { ...(buckets._ || {}), ...buckets[key] };
     const r = fixUnits(validPairs(merged));
     for (const k of Object.keys(r)) if (!inRange(k, r[k])) delete r[k];
-    if (r.usd_syp) {
+    if (r.usd_syp || (allowPartial && (r.eur_syp || r.try_syp || r.try_usd))) {
       if (key !== '_') r.city = key;
       return r;
     }
@@ -260,6 +265,8 @@ export function parseChannelPage(html) {
   const msgs = extractMessages(html);
   let latest = null;
   for (let i = msgs.length - 1; i >= 0; i--) {
+    const time = Date.parse(msgs[i].time);
+    if (!Number.isFinite(time) || time > Date.now()+300000) continue;
     const r = parseBulletin(msgs[i].text);
     if (!r) continue;
     const item = { ...r, post_time: msgs[i].time, post_id: msgs[i].id };
@@ -413,8 +420,106 @@ export function parseGold(text) {
 export function parseGoldPage(html) {
   const msgs = extractMessages(html);
   for (let i = msgs.length - 1; i >= 0; i--) {
+    if (!(Date.parse(msgs[i].time) <= Date.now()+300000)) continue;
     const g = parseGold(msgs[i].text);
     if (g) return { ...g, post_time: msgs[i].time, post_id: msgs[i].id };
   }
   return null;
+}
+
+// User input: either decimal separator, well-formed groups only. Do not silently
+// turn an incomplete or ambiguous amount into an order of magnitude larger one.
+export function parseAmount(input) {
+  let s = normalizeDigits(input ?? '').trim().replace(/،/g,',');
+  if (!s) return 0;
+  if (/^\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?$/.test(s)) s = s.replace(/\s/g, '');
+  if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g,'').replace(',','.');
+  else if (/^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/.test(s)) s = s.replace(/,/g,'');
+  else if (/^\d*,\d*$/.test(s)) s = s.replace(',','.');
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s) || !Number.isFinite(+s) || +s > Number.MAX_SAFE_INTEGER) return NaN;
+  return +s;
+}
+
+// The public page renders currency and gold tables from serialized JSON. Decode
+// text only; never evaluate page JS or infer a quote timestamp from HTTP time.
+export const SP_SITE = 'sp-today.com';
+export function sourceURL(channel, token='') {
+  if (channel === SP_SITE) return 'https://sp-today.com/';
+  if (!/^[a-z0-9_]{1,64}$/i.test(channel)) throw Error('معرّف قناة غير صالح');
+  return 'https://t.me/s/' + channel + (token ? '?' + token : '');
+}
+function readField(str, name) {
+  const marker = '"' + name + '":';
+  const at = str.indexOf(marker);
+  if (at === -1) return null;
+  const start = at + marker.length;
+  let depth = 0, quote = false;
+  for (let i = start; i < str.length; i++) {
+    const c = str[i];
+    if (quote && c === '\\') { i++; continue; }
+    if (c === '"') quote = !quote;
+    if (quote) continue;
+    if (c === '{' || c === '[') depth++;
+    if ((c === '}' || c === ']') && --depth === 0) return JSON.parse(str.slice(start,i+1));
+  }
+  return null;
+}
+export function parseSP(html, now = Date.now()) {
+  if (typeof html !== 'string' || html.length > 2000000) return null;
+  const chunks = [];
+  const re = /self\.__next_f\.push\((\[1,"[^\r\n]*?"\])\)\s*;?\s*<\/script>/g;
+  let match;
+  while ((match = re.exec(html))) {
+    try { chunks.push(JSON.parse(match[1])[1]); } catch {}
+  }
+  const str = chunks.join('');
+  const rows = readField(str,'allCurrencies') || readField(str,'currencies');
+  if (!Array.isArray(rows)) return null;
+  const validTime = t => typeof t === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(t) &&
+    Date.parse(t) > 0 && Date.parse(t) <= now + 300000;
+  const pair = row => {
+    const p = row?.cities?.damascus;
+    if (!p || !validTime(row.updated_at) || !Number.isFinite(p.buy) || !Number.isFinite(p.sell)
+        || p.buy <= 0 || p.buy > p.sell) return null;
+    // SP's page data uses old pounds. Refuse if the schema/scale changes.
+    return {buy:round(p.buy/100), sell:round(p.sell/100)};
+  };
+  const data = { times:{}, city:'damascus' };
+  for (const [symbol,k] of [['USD','usd_syp'],['TRY','try_syp'],['EUR','eur_syp']]) {
+    const row = rows.find(r => r?.code === symbol), p = pair(row);
+    if (p && inRange(k,p)) { data[k]=p; data.times[k]=row.updated_at; }
+  }
+  if (!data.usd_syp) return null;
+  data.post_time = data.times.usd_syp;
+  const g = readField(str,'gold'), gram = {};
+  const times={};
+  for(const row of Array.isArray(g?.karats)?g.karats:[]){
+    const k=typeof row?.karat==='string'?row.karat.replace(/K$/,''):'',p=pair(row);
+    if(!p||!['18','21','24'].includes(k)||p.buy/data.usd_syp.sell<=10||p.sell/data.usd_syp.buy>=1000)continue;
+    if(!times[k]||Date.parse(times[k])<Date.parse(row.updated_at)){
+      times[k]=row.updated_at;gram[k]={...p,cur:'syp'};
+    }
+  }
+  const stamp=times['21']||times['24']||times['18'];
+  const gold=stamp?{gram,times,post_time:stamp}:null;
+  if (gold && validTime(g.ounce?.updated_at) && Math.abs(Date.parse(g.ounce.updated_at)-Date.parse(stamp))<3600000) {
+    gold.ounce_usd=g.ounce.price_usd;
+    gold.ounce_time=g.ounce.updated_at;
+  }
+  return {data,gold};
+}
+
+export function parseCurrencyPage(html) {
+  const data = {times:{}};
+  for (const msg of extractMessages(html).reverse()) {
+    if (!(Date.parse(msg.time) <= Date.now()+300000)) continue;
+    const r = parseBulletin(msg.text, 'damascus', true);
+    if (!r) continue;
+    for (const k of ['usd_syp','try_syp','try_usd','eur_syp']) {
+      if (!r[k] || (data[k] && Date.parse(data.times[k])>=Date.parse(msg.time))) continue;
+      data[k]=r[k]; data.times[k]=msg.time;
+      if (k==='usd_syp') Object.assign(data,{post_time:msg.time,post_id:msg.id,city:r.city});
+    }
+  }
+  return Object.keys(data.times).length ? data : null;
 }

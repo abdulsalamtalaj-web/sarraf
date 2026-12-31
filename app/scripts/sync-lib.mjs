@@ -16,6 +16,7 @@ mkdirSync(lib, { recursive: true });
 copyFileSync(join(root, 'worker', 'src', 'parser.js'), join(lib, 'parser.js'));
 copyFileSync(join(root, 'worker', 'src', 'rates.js'), join(lib, 'rates.js'));
 
+for(const name of ['reader','digits','bulletin'])copyFileSync(join(root,'worker','src',name+'.js'),join(lib,name+'.js'));
 // 2) أيقونات المنصات (المسار الرسمي + اللون الرسمي)
 const icons = {
   instagram: si.siInstagram, facebook: si.siFacebook, youtube: si.siYoutube,

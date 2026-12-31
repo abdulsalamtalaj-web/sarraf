@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
 import WebSocket from 'ws';
+import {build} from 'esbuild';
+const bundle=await build({entryPoints:[fileURLToPath(new URL('../src/live.js',import.meta.url))],bundle:true,format:'esm',loader:{'.html':'text'},write:false});
 
 const total = Number(process.argv[2] || 50);
 assert(Number.isInteger(total) && total > 0 && total <= 12000);
@@ -11,8 +13,7 @@ const start = Date.now() - 120000;
 let phase = 0, pageCalls = 0, fxCalls = 0;
 const servers = Array.from({length: Math.ceil(total / 6000)}, () => new Miniflare(convertV4MiniflareOptions({
   host: '127.0.0.1', port: 0, compatibilityDate: '2025-10-01',
-  modules: ["live", "activity", "rates", "parser"].map(name => ({ type: "ESModule", path: fileURLToPath(new URL("../src/" + name + ".js", import.meta.url)) }))
-    .concat({ type: 'Text', path: fileURLToPath(new URL('../src/stats.html', import.meta.url)), contents: readFileSync(new URL('../src/stats.html', import.meta.url),'utf8') }),
+  modules:true,script:bundle.outputFiles[0].text,
   durableObjects: { MARKET: { className: 'Market', useSQLite: true } },
   bindings: { CHANNELS: 'sampleA,sampleB', STATS_KEY: 'test-only' },
   outboundService: async request => {

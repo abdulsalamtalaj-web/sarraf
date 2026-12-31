@@ -10,7 +10,7 @@ const LAYOUT = {
   story: { H: 1920, logoY: 250, logo: 136, titleY: 452, dateY: 504, cardsY: 552, cardH: 220, gap: 24, ctaY: 1296, noteY: 1440, lineY: 1472, footY: 1536 },
 };
 const C = {
-  bg: '#0A1410', card: '#12201A', ink: '#EEF4F0', ink2: 'rgba(238,244,240,.80)', ink3: 'rgba(238,244,240,.58)',
+  bg: '#0A1410', card: '#113d32', ink: '#EEF4F0', ink2: 'rgba(238,244,240,.80)', ink3: 'rgba(238,244,240,.58)',
   gold: '#F5C542', usd: '#3B82F6', try: '#EF4444', syp: '#1DB954',
 };
 const AR = '"Plex Arabic", "Noto Sans Arabic", sans-serif';
@@ -62,7 +62,9 @@ export async function drawShareImage({ rows, dateLine, logo = 'img/logo.png', au
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d');
-  ctx.fillStyle = C.bg;
+  const backdrop=ctx.createLinearGradient(0,0,W,H);
+  backdrop.addColorStop(0,'#073e30');backdrop.addColorStop(.6,'#0b2320');backdrop.addColorStop(1,'#041b17');
+  ctx.fillStyle = backdrop;
   ctx.fillRect(0, 0, W, H);
   // توهج ذهبي خفيف خلف الشعار
   const gy = L.logoY + L.logo / 2;
@@ -126,7 +128,7 @@ export async function drawShareImage({ rows, dateLine, logo = 'img/logo.png', au
   ctx.fillStyle = 'rgba(245,197,66,.12)'; rr(ctx, x, L.ctaY, w, ctaH, 28); ctx.fill();
   const ltr = (s) => '⁦' + s + '⁩';
   const line1 = handle ? `من تطبيق صرّاف المجاني · ${ltr(handle)}` : '📲 من تطبيق صرّاف المجاني';
-  const line2 = link ? `حمّله مجاناً: ${ltr(link)}` : 'حمّله مجاناً';
+  const line2 = link ? ltr(link) : 'حمّله مجاناً';
   text(ctx, line1, W / 2, L.ctaY + 46, { font: fit(ctx, line1, w - 72, 34, 700, AR), color: C.gold, align: 'center' });
   text(ctx, line2, W / 2, L.ctaY + 88, { font: fit(ctx, line2, w - 72, 30, 500, AR), color: C.ink, align: 'center' });
 
@@ -134,6 +136,6 @@ export async function drawShareImage({ rows, dateLine, logo = 'img/logo.png', au
   if (note) text(ctx, note, W / 2, L.noteY, { font: `400 26px ${AR}`, color: C.ink3, align: 'center' });
   ctx.fillStyle = 'rgba(238,244,240,.08)'; ctx.fillRect(72, L.lineY, W - 144, 2);
   text(ctx, author, W - 72, L.footY, { font: `700 34px ${AR}`, color: C.ink2 });
-  text(ctx, 'تطبيق صرّاف · مجاني', 72, L.footY, { font: `400 30px ${AR}`, color: C.gold, align: 'left' });
+  text(ctx, 'صرّاف  •  سورية', 72, L.footY, { font: `400 30px ${AR}`, color: C.gold, align: 'left' });
   return cv;
 }

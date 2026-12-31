@@ -33,7 +33,7 @@ public class ConverterWidgetTest {
         assertEquals("—", result(host, first));
         String time = Instant.now().minusSeconds(120).toString();
         JSONObject data = new JSONObject("{usd_syp:{buy:148.5,sell:149.5},eur_syp:{buy:161.5,sell:163.9},try_syp:{buy:2.91,sell:2.95}}")
-            .put("parser_v", 2).put("post_time", time).put("fetched", time);
+            .put("parser_v", 3).put("post_time", time).put("fetched", time);
         assertTrue(SarrafData.saveLatest(c, data));
         RatesWidget.updateAll(c);
         assertEquals("14,850", result(host, first));

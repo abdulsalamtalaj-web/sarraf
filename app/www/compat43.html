@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <link rel="icon" href="img/logo-symbol.png" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#b9cfdf" />
+  <meta name="color-scheme" content="light dark" />
+  <title>صرّاف</title>
+  <link rel="preload" href="fonts/plex-arabic-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/manrope-700.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="compat43.css" />
+</head>
+<body>
+    <aside role="status" id="marketNote" class="banner" hidden><span id="marketText"></span><button id="closeMarket">إغلاق</button></aside>
+  <!-- ================= الشاشة الرئيسية ================= -->
+  <div id="view-main" class="view">
+    <button class="primary" id="try44" onclick="try{localStorage.removeItem('sarraf.compat')}catch{}location.replace('index.html')">واجهة 4.3 · العودة إلى 4.4</button><div id="ptr" class="ptr" aria-hidden="true"><div class="ptr-spin"></div></div>
+    <header class="top">
+      <div class="brand">
+        <img width="37" height="37" style="border-radius:12px" alt="" src="img/logo-symbol.png"><h1>صرّاف</h1><small id="privateMark" hidden>تجريبي</small>
+        <button id="livePill" type="button" class="live press" title="اضغط للتحديث الآن"><i></i><span>بانتظار السعر</span></button>
+      </div>
+      <div class="top-actions">
+        <button id="themeToggle" type="button" class="icon-btn press" aria-label="تفعيل الوضع الليلي">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path class="moon" d="M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z"/>
+            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+          </svg>
+        </button>
+        <button id="menuBtn" class="icon-btn press" aria-label="القائمة" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="staleBanner" class="banner" hidden></div>
+
+
+    <!-- شريط التحديث: نسخة APK جديدة أو تحديث هوائي للواجهة -->
+    <div id="updateBar" class="update-bar" role="status" hidden>
+      <div class="ub-text"><b id="updateTitle"></b><span id="updateNotes" class="small"></span></div>
+      <button id="updateGo" class="primary press small-btn"></button>
+      <button id="updateClose" class="ub-close" aria-label="إخفاء">×</button>
+    </div>
+
+    <main>
+      <section class="card quote enter" id="quote" aria-label="الدولار بالليرة السورية الجديدة" hidden>
+        <div class="quote-head">
+          <img src="img/flags/us.svg" width="27" height="27" alt="" />
+          <h2>الدولار الأمريكي</h2>
+          <button class="press" id="quoteRefresh" aria-label="تحديث الأسعار">
+            <span>تحديث</span>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+          </button>
+        </div>
+        <div class="quote-values">
+          <div>شراء<b class="num-font" dir="ltr" id="quoteBuy"></b></div>
+          <div>مبيع<b class="num-font" dir="ltr" id="quoteSell"></b></div>
+        </div>
+        <div class="quote-meta"><span>ليرة سورية جديدة</span><b dir="ltr" id="quoteChange"></b></div>
+        <div id="quotePlot" hidden></div>
+      </section>
+      <button type="button" id="appleShortcut" hidden>إضافة صرّاف إلى شاشة الآيفون الرئيسية</button>
+      <section id="usageAsk" class="card soft-card" hidden>
+        <b>بتساعدنا نعرف كم شخص بيستخدم صرّاف؟</b>
+        <p class="muted small">بموافقتك منرسل رمزاً عشوائياً خاصاً بالتثبيت لتسجيل أيام الاستخدام، بدون اسمك أو مبالغ التحويل. فيك توقف المشاركة بأي وقت من الإعدادات.</p>
+        <div class="row-btns">
+          <button id="usageYes" class="ghost press">أوافق</button>
+          <button id="usageNo" class="ghost press">لا، شكراً</button>
+        </div>
+      </section>
+      <!-- تبويب سريع -->
+      <div class="conversion-stack">
+      <div class="seg tabs enter" role="tablist" aria-label="نوع التحويل">
+        <button role="tab" data-tab="convert" class="press">محوّل العملات</button>
+        <button role="tab" data-tab="oldnew" class="press">قديم ⇄ جديد</button>
+      </div>
+
+      <!-- ===== محوّل العملات ===== -->
+      <section id="panel-convert" class="panel">
+        <div class="card enter">
+          <div class="amount-head">
+            <label for="amount" class="lbl" id="amountLbl">المبلغ</label>
+            <div class="seg mode" role="radiogroup" aria-label="نوع السعر">
+              <button data-mode="buy" class="press" role="radio">شراء</button>
+              <button data-mode="sell" class="press" role="radio">مبيع</button>
+            </div>
+          </div>
+          <div class="amount-field">
+            <label class="currency-pick">
+              <span id="srcSymbol" aria-hidden="true"></span>
+              <select id="sourceCurrency" aria-label="العملة المصدر"></select>
+            </label>
+            <input id="amount" class="amount num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="1" />
+          </div>
+          <div id="karatPick" class="seg small-seg" role="radiogroup" hidden></div>
+          <label class="switch-row trade"><span>معي وبدي بدّل</span><input type="checkbox" id="trade"></label><div id="tradeInfo" class="muted small" hidden>الصراف يشتري منك العملة المُدخلة ويبيعك العملة المطلوبة. النتيجة قبل العمولة.</div><div id="quickAmts" class="quick amt-quick" aria-label="مبالغ سريعة"></div>
+        </div>
+        <div id="results" class="card list-card enter" aria-live="polite"></div>
+      </section>
+
+      <!-- ===== قديم ⇄ جديد ===== -->
+      <section id="panel-oldnew" class="panel" hidden>
+        <div class="card on-card enter">
+          <div id="onFields" class="on-fields">
+            <label class="on-field fam-syp" data-unit="old">
+              <span class="lbl">ليرة قديمة</span>
+              <input id="onOld" class="on-input num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+            </label>
+            <button id="onSwap" class="swap press" aria-label="قلب الاتجاه">⇅</button>
+            <label class="on-field fam-syp" data-unit="new">
+              <span class="lbl">ليرة جديدة</span>
+              <input id="onNew" class="on-input num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" />
+            </label>
+          </div>
+          <p id="onWords" class="words"></p>
+          <div id="onQuick" class="quick"></div>
+          <div class="on-foot">
+            <span class="muted small" id="onRatio"></span>
+            <button id="onCopy" class="ghost press small-btn">⧉ نسخ النتيجة</button>
+          </div>
+        </div>
+      </section>
+
+      </div>
+      <section class="card list-card enter" id="quoteDetails" hidden>
+        <div id="disagreeNote" class="note" hidden></div>
+        <button id="shareBtn" class="ghost press share-btn">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+          شارك السعر
+        </button>
+      </section>
+
+      <!-- ===== الذهب ===== -->
+      <section id="goldCard" class="card gold-card enter" hidden>
+        <div class="card-head">
+          <h2>الذهب</h2>
+          <span id="goldStatus" class="tag" hidden></span>
+        </div>
+        <div id="goldCur" class="seg small-seg gold-seg" role="radiogroup" aria-label="عملة سعر الذهب">
+          <button data-cur="USD" class="press" role="radio">$ دولار</button>
+          <button data-cur="TRY" class="press" role="radio">₺ تركي</button>
+          <button data-cur="SYP" class="press" role="radio">سوري جديد</button>
+          <button data-cur="SYP_OLD" class="press" role="radio">سوري قديم</button>
+        </div>
+        <div id="goldList"></div>
+        <div class="gold-calc">
+          <div class="calc-head">
+            <div class="lbl">حاسبة الذهب</div>
+            <div id="gcDir" class="seg small-seg gc-dir" role="radiogroup" aria-label="اتجاه الحساب">
+              <button data-dir="g2m" class="press" role="radio">غرامات ← سعر</button>
+              <button data-dir="m2g" class="press" role="radio">مبلغ ← غرامات</button>
+            </div>
+          </div>
+          <div class="calc-row" id="gcRow">
+            <input id="gcGrams" class="calc-in num-font" type="text" inputmode="decimal" autocomplete="off" value="1" aria-label="عدد الغرامات" />
+            <div id="gcKarat" class="seg small-seg" role="radiogroup" aria-label="العيار"></div>
+          </div>
+          <label class="fee-row">
+            <span class="muted small">أجرة الصياغة للغرام <span class="opt">(بالدولار)</span></span>
+            <span class="fee-in-wrap">
+              <input id="gcFee" class="calc-in fee-in num-font" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="أجرة الصياغة للغرام" />
+              <button id="gcFeeCur" type="button" class="fee-cur-btn press" title="تبديل عملة الصياغة">$</button>
+            </span>
+          </label>
+          <div class="calc-out"><span class="muted small" id="gcUnit">غرام</span><span class="calc-val"><b id="gcResult" class="num-font">—</b> <span id="gcSym" class="muted small"></span></span></div>
+          <div id="gcBreak" class="muted small calc-break" hidden></div>
+        </div>
+
+      </section>
+
+      <!-- ===== الرسم البياني ===== -->
+      <section id="chartCard" class="card enter">
+        <div class="card-head">
+          <h2>حركة السعر</h2>
+          <span id="chartChange" class="chg"></span>
+        </div>
+        <div class="chart-ctrls">
+          <div id="chartWhat"><select id="chartSelector" class="text-in" aria-label="عملة أو عيار الرسم البياني"></select></div>
+          <div id="chartRange" class="seg small-seg" role="radiogroup" aria-label="المدة">
+            <button data-days="1" class="press" role="radio">يوم</button><button data-days="7" class="press" role="radio">أسبوع</button>
+            <button data-days="30" class="press" role="radio">شهر</button><button data-days="365" class="press" role="radio">سنة</button>
+          </div>
+        </div>
+        <div id="chart" class="chart" aria-live="polite"></div>
+        <div id="extremes"></div><p id="chartNote" class="muted small chart-note"></p>
+      </section>
+
+      <button id="signature" class="signature">صنع بواسطة عبد السلام ثلجة</button>
+
+      <section id="notifyPrompt" class="card soft-card" hidden>
+        <p>🔔 بدك يوصلك سعر الدولار والتركي والذهب كل يوم الصبح الساعة <b id="notifyPromptTime">9:00</b>؟</p>
+        <p class="muted small">إشعار واحد باليوم، وبتقدر تطفيه أو تغيّر وقته من الإعدادات.</p>
+        <div class="row-btns">
+          <button id="notifyYes" class="primary press">إي، فعّلها</button>
+          <button id="notifyNo" class="ghost press">لا، شكراً</button>
+        </div>
+      </section>
+
+      <p class="foot muted small">الأسعار تقريبية من السوق الموازية ولأغراض استرشادية فقط.</p>
+    </main>
+    <nav class="dock" aria-label="التنقل السريع">
+      <button class="press" data-jump="top"><svg viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-7H9v7H3Z"/></svg>الرئيسية</button>
+      <button class="press" data-jump="convert"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M9 7h6M9 12h1m4 0h1m-6 5h1m4 0h1"/></svg>المحوّل</button>
+      <button class="press" data-go="wallet"><svg viewBox="0 0 24 24"><path d="M20 8V5H5a2 2 0 1 0 0 4h16v11H5a2 2 0 0 1-2-2V7m18 5h-5a2 2 0 0 0 0 4h5"/></svg>محفظتي</button>
+      <button class="press" data-go="settings"><svg viewBox="0 0 24 24"><path d="M4 7h4m5 0h7M4 17h7m5 0h4"/><circle cx="10" cy="7" r="2.5"/><circle cx="14" cy="17" r="2.5"/></svg>الإعدادات</button>
+    </nav>
+  </div>
+
+  <!-- ================= محفظتي ================= -->
+  <div id="view-wallet" class="view" hidden>
+    <header class="top sub">
+      <button class="icon-btn back press" data-back aria-label="رجوع">→</button>
+      <h1>محفظتي</h1><span class="icon-spacer"></span>
+    </header>
+    <main id="waLocked" hidden><section class="card secure">
+        <h2>المحفظة مقفلة</h2><p>بياناتك مشفّرة على هذا الجهاز.</p>
+        <input class="text-in" id="waUnlockPass" type="password" autocomplete="current-password" placeholder="كلمة مرور المحفظة" aria-label="كلمة مرور المحفظة">
+        <button class="primary press" id="waUnlock">فتح المحفظة</button>
+        <p id="waUnlockStatus" role="status"></p>
+        <button class="ghost" id="waRecover">استعادة نسخة احتياطية</button>
+      </section></main>
+    <main id="waContent">
+      <section class="card quote wallet-total">
+        <span>قيمة البيع التقديرية بالليرة الجديدة</span>
+        <strong class="num-font" id="waValue" dir="ltr"></strong>
+        <div><b id="waOld"></b><b id="waUSD" dir="ltr"></b></div>
+        <strong role="status" id="waWarning" hidden></strong>
+      </section>
+      <section class="card" id="waSummary" hidden>
+        <div><span>تكلفة الشراء</span><b id="waTotalCost"></b></div>
+        <div><span>الربح والخسارة</span><b id="waGain" dir="auto"></b></div>
+        <div><span>تغيّر يوم</span><b id="waD1" dir="auto"></b></div>
+        <div><span>تغيّر 30 يوم</span><b id="waD30" dir="auto"></b></div>
+        <small>التغيّر يقارن نفس الكميات الحالية بأسعار الفترات السابقة.</small>
+      </section>
+      <p class="muted" id="waMessage"></p>
+      <button class="primary press" id="waAdd">احسب أو أضف عملية</button>
+      <div id="waList"></div>
+      <section id="waSold" class="card" hidden><h2>الربح والخسارة المحقّقان</h2><div id="waReal"></div>
+        <details><summary id="waCount"></summary><div id="waTrades"></div></details></section>
+      <details class="card wallet-info secure" id="waSecurity"><summary>حماية المحفظة والنسخ الاحتياطي</summary>
+        <p>احفظ نسخة مشفّرة قبل تفعيل القفل. تغيير البصمات أو فقدان كلمة المرور قد يمنع فتح البيانات.</p>
+        <button class="ghost" id="waDevice">قفل ببصمة الجهاز</button>
+        <button class="ghost" id="waPassword">قفل بكلمة مرور</button>
+        <button class="primary" id="waClose" hidden>قفل الآن</button>
+        <button class="ghost" id="waDisable" hidden>إلغاء القفل</button>
+        <button class="ghost" id="waExport">تصدير نسخة مشفّرة</button>
+        <button class="ghost" id="waImport">استعادة نسخة</button>
+        <p class="muted" id="waSecNote" role="status"></p></details>
+      <details class="card wallet-info"><summary>كيف تنحسب القيمة؟</summary>
+        <p>أدخل تكلفة الوحدة بالعملة التي دفعتها. نحسب قيمة البيع بسعر شراء الصرّاف ثم نحوّلها لعملة التكلفة بسعر المبيع الحالي ونطرح المبلغ المدفوع. إذا كانت العملتان متطابقتين فلا يلزم تحويل. نعرض نتيجة كل عملة على حدة، ونجمع الليرة القديمة والجديدة بنسبة 100 إلى 1.</p>
+      </details>
+      <p class="foot muted">محفظتك محفوظة محلياً على هذا الجهاز فقط. مسح بيانات التطبيق أو المتصفّح يحذفها.</p>
+    </main>
+    <input type="file" accept=".json,application/json" id="waFile" hidden>
+    <dialog id="waSecret" class="wallet-dialog"><form id="waSecretForm">
+      <h2 id="waSecretTitle"></h2><p id="waSecretHelp"></p>
+      <label>كلمة المرور<input type="password" id="waPass" class="text-in" minlength="10" required autocomplete="off"></label>
+      <label id="waConfirmRow">تأكيد كلمة المرور<input type="password" id="waConfirm" class="text-in" autocomplete="off"></label>
+      <p id="waSecretResult" role="status"></p>
+      <div class="row-btns"><button class="primary" id="waProceed">متابعة</button><button type="button" class="ghost" id="waAbort">إلغاء</button></div>
+    </form></dialog>
+    <dialog id="waSell" class="wallet-dialog"><form id="waSellForm">
+      <h2>تسجيل عملية بيع</h2><p id="waLeft"></p>
+      <label>الكمية المباعة<input required id="waSellQty" type="text" dir="ltr" class="text-in" inputmode="decimal"></label>
+      <label><span id="waSellUnit"></span><input required id="waSellPrice" class="text-in" type="text" dir="ltr" inputmode="decimal"></label>
+      <label>تاريخ البيع<input id="waSellDate" type="date" required class="text-in"></label>
+      <p role="status" id="waSoldPreview"></p><div class="row-btns"><button type="submit" class="primary">حفظ البيع</button><button type="button" class="ghost" id="waNoSale">إلغاء</button></div>
+    </form></dialog>
+    <dialog id="waDialog">
+      <form id="walletForm">
+        <h2 id="waTitle"></h2>
+        <label>نوع المقتنيات<select class="text-in" id="waAsset"><option value="USD">دولار أمريكي</option><option value="G21">ذهب عيار 21</option><option value="G18">ذهب عيار 18</option><option value="G24">ذهب عيار 24</option></select></label>
+        <small id="waBid"></small>
+        <label><span id="waQuantity"></span><input required id="waQty" class="text-in num-font" dir="ltr" type="text" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+        <label><span id="waUnitCost"></span><input required id="waCost" class="text-in num-font" dir="ltr" type="text" inputmode="decimal" placeholder="0" autocomplete="off"></label>
+        <div class="wa-grid"><label>عملة التكلفة<select id="waUnit" class="text-in"><option value="1">ليرة جديدة</option><option value="100">ليرة قديمة</option><option value="USD">دولار أمريكي</option><option value="TRY">ليرة تركية</option></select></label><label>تاريخ الشراء<input id="waDate" type="date" required class="text-in"></label></div>
+        <p id="waResult" role="status"></p>
+        <div class="row-btns"><button type="submit" class="primary press" id="waSave"></button><button type="button" class="ghost press" id="waCancel">إلغاء</button></div>
+      </form>
+    </dialog>
+  </div>
+  <div id="view-settings" class="view" hidden>
+    <header class="top sub">
+      <button class="icon-btn back press" data-back aria-label="رجوع">→</button>
+      <h1>الإعدادات</h1>
+      <span class="icon-spacer"></span>
+    </header>
+    <main>
+      <details class="card setting-group" name="sarraf-settings" id="displaySettings">
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h2m4 0h10M14 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M10 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg></span><span>المظهر وترتيب العملات</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row" style="margin:4px 8px">مظهر التطبيق
+          <select id="appearance" class="theme-choice">
+            <option value="system">حسب الجهاز</option>
+            <option value="day">نهاري · أزرق ضبابي</option>
+            <option value="night">ليلي · أخضر زمردي</option>
+          </select>
+        </label>
+        <p class="muted small">الويدجت تتبع الوضع الفاتح أو الداكن للجهاز.</p>
+        <button class="set-link press" data-go="order"><span class="sl-t">ترتيب العملات وإخفاؤها</span><span class="chev" aria-hidden="true">‹</span></button>
+        <label class="switch-row" style="margin:4px 8px">
+          <span>عرض زر فيديو الأسبوع العائم</span>
+          <input id="tipsEnabled" type="checkbox" checked />
+        </label>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="notifySection">
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 6-2 8h16c0-2-2-2-2-8M10 20q2 2 4 0M12 2v1"/></svg></span><span>مواعيد الإشعارات</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row">
+          <span>إشعار بأسعار العملات المفعّلة بأوقات محددة</span>
+          <input id="notifyEnabled" type="checkbox" />
+        </label>
+        <div class="lbl">الأوقات (بتوقيت دمشق) — لحد 3 باليوم</div>
+        <div id="notifyTimes" class="times-list"></div>
+        <button id="addTime" class="ghost press small-btn">+ إضافة وقت</button>
+        <p id="notifyStatus" class="muted small"></p>
+        <p id="widgetStatus" class="muted small" hidden></p>
+        <div id="bgWarn" class="warn-card" hidden>
+          <b>تنبيه بخصوص العمل بالخلفية</b>
+          <p id="bgWarnText"></p>
+          <ol id="bgWarnSteps"></ol>
+          <div class="row-btns">
+            <button id="bgFixExact" class="primary press small-btn" hidden>اسمح بالمنبّهات</button>
+            <button id="bgFixBattery" class="ghost press small-btn">افتح إعدادات البطارية</button>
+          </div>
+        </div>
+        <button id="notifyTest" class="ghost press">إرسال إشعار تجريبي الآن</button>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="watchCard">
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></span><span>متابعة السوق</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row"><span>فحص سريع عند تغيّر السوق</span><input type="checkbox" id="rapid"></label>
+        <div id="pushArea" hidden><label class="switch-row">تنبيه عند تغيّر سعر الدولار والصفحة مغلقة<input type="checkbox" id="pushEnable"></label><small id="pushNote"></small></div>
+        <p id="rapidHelp" class="small muted"></p>
+        <button class="ghost press" id="browserNotify" hidden>السماح بإشعارات المتصفح</button>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="changeSection">
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/></svg></span><span>تنبيه تغيّر السعر</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row">
+          <span>خبّرني إذا تغيّر الدولار أو التركي أو الذهب أكتر من النسبة</span>
+          <input id="changeEnabled" type="checkbox" />
+        </label>
+        <div class="pct-row">
+          <input id="changePct" class="text-in alert-in num-font" type="text" inputmode="decimal" dir="ltr" value="1" aria-label="نسبة التغيّر" />
+          <span class="pct-sign">%</span>
+          <span class="muted small">بحد أقصى إشعار كل ساعتين</span>
+        </div>
+        <p id="changeStatus" class="muted small"></p>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="alertSection">
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 12h.01"/></svg></span><span>تنبيه سعر محدد</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row"><span>نبّهني عند عودة الأسعار</span><input type="checkbox" id="recovery"></label>
+<label>تنبيه مستقل لكل عملة أو عيار بالليرة الجديدة<select class="text-in" id="assetAlert">
+<option value="USD">الدولار</option><option value="EUR">اليورو</option><option value="TRY">التركي</option><option value="G21">ذهب 21</option><option value="G18">ذهب 18</option><option value="G24">ذهب 24</option><option value="SAR">الريال السعودي</option><option value="AED">الدرهم</option><option value="JOD">الدينار الأردني</option><option value="KWD">الدينار الكويتي</option></select></label>
+        <div class="alert-row">
+          <div id="alertDir" class="seg small-seg" role="radiogroup" aria-label="الاتجاه">
+            <button data-dir="above" class="press" role="radio">فوق</button>
+            <button data-dir="below" class="press" role="radio">تحت</button>
+          </div>
+          <input id="alertValue" class="text-in alert-in num-font" type="text" inputmode="decimal" dir="ltr" placeholder="150" aria-label="السعر بالليرة الجديدة" />
+          <span class="muted small">ل.س جديدة</span>
+        </div>
+        <label class="switch-row">
+          <span>شغّل التنبيه</span>
+          <input id="alertEnabled" type="checkbox" />
+        </label>
+        <p id="alertStatus" class="muted small"></p>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="installCard" hidden>
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></span><span>إضافة صرّاف للشاشة الرئيسية</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <ol id="appleSteps" hidden><li>افتح هذا الموقع في Safari واضغط زر المشاركة.</li><li>اختر «إضافة إلى الشاشة الرئيسية» ثم فعّل «فتح كتطبيق ويب» إذا ظهر.</li><li>اضغط «إضافة» وافتح صرّاف من الأيقونة الجديدة.</li></ol><p id="otherSteps">اختر «تثبيت التطبيق» من قائمة المتصفّح.</p>
+        <button id="installNow" class="primary press" hidden>تثبيت صرّاف</button>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="usageSettings" hidden>
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5"/></svg></span><span>الخصوصية وإحصائيات الاستخدام</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <label class="switch-row"><span>مشاركة إحصائيات الاستخدام</span><input id="usageEnabled" type="checkbox" /></label>
+        <p class="muted small">إرسال رمز عشوائي لتسجيل أيام استخدام التطبيق فقط. عند الإيقاف منطلب حذف الرمز من الخادم. يُحذف تلقائياً بعد 30 يوماً من عدم النشاط.</p>
+        <button class="ghost press small-btn" data-go="privacy">سياسة الخصوصية</button>
+        </div>
+      </details>
+      <details class="card setting-group" name="sarraf-settings" id="sourceSection" hidden>
+        <summary><span class="setting-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 8l-4 4 4 4m10-8 4 4-4 4M14 4l-4 16"/></svg></span><span>إعدادات المطوّر</span><svg class="setting-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <div class="setting-options">
+          <details class="wallet-info"><summary>حالة المصادر والصور المرفوضة</summary><div id="waAudit"></div></details>
+        <label class="lbl" for="apiUrl">رابط الخادم (Cloudflare Worker)</label>
+        <input id="apiUrl" class="text-in" type="url" dir="ltr" placeholder="https://sarraf-rates.xxx.workers.dev/rates" />
+        <p class="muted small">إذا تُرك فاضي أو ما ردّ، التطبيق بيقرأ القنوات مباشرة (كل 5 دقايق).</p>
+        <label class="lbl" for="channels">المصادر بالترتيب عند التعادل، مفصولة بفواصل</label>
+        <input id="channels" class="text-in" type="text" dir="ltr" />
+        <div class="row-btns">
+          <button id="saveSettings" class="primary press">حفظ</button>
+          <button id="hideDev" class="ghost press">إخفاء</button>
+        </div>
+        </div>
+      </details>
+    </main>
+  </div>
+
+  <!-- ================= ترتيب العملات ================= -->
+  <div id="view-order" class="view" hidden>
+    <header class="top sub">
+      <button class="icon-btn back press" data-back aria-label="رجوع">→</button>
+      <h1>ترتيب العملات</h1>
+      <span class="icon-spacer"></span>
+    </header>
+    <main>
+      <p class="muted small order-hint">اسحب ⠿ لتغيير الترتيب، وطفّي أي عملة ما بدك تشوفها. الترتيب بينطبق على الشاشة الرئيسية والمشاركة والإشعارات والويدجت.</p>
+      <div id="orderList" class="card order-list" role="list"></div>
+      <button id="orderReset" class="ghost press">رجّع الترتيب الأصلي</button>
+    </main>
+  </div>
+
+  <!-- ================= عن التطبيق والمطوّر ================= -->
+  <div id="view-about" class="view" hidden>
+    <header class="top sub">
+      <button class="icon-btn back press" data-back aria-label="رجوع">→</button>
+      <h1>عن التطبيق</h1>
+      <span class="icon-spacer"></span>
+    </header>
+    <main class="about">
+      <img id="devPhoto" class="dev-photo" alt="صورة المطوّر" width="112" height="112" hidden />
+      <h2 id="devName"></h2>
+      <p id="devTagline" class="muted"></p>
+      <div class="social-row" data-social></div>
+      <button class="contact-btn press" data-contact></button>
+      <div class="about-app">
+        <img src="img/logo.png" alt="" width="56" height="56" />
+        <div><b>صرّاف</b><div class="muted small">سعر الدولار والتركي والذهب بسوريا · مجاني بالكامل · <button id="appVersion" class="ver-btn"></button></div></div>
+      </div>
+      <button class="link-btn press" data-go="privacy">سياسة الخصوصية</button>
+    </main>
+  </div>
+
+  <!-- ================= سياسة الخصوصية ================= -->
+  <div id="view-privacy" class="view" hidden>
+    <header class="top sub">
+      <button class="icon-btn back press" data-back aria-label="رجوع">→</button>
+      <h1>سياسة الخصوصية</h1>
+      <span class="icon-spacer"></span>
+    </header>
+    <main id="privacyBody" class="privacy"></main>
+  </div>
+
+  <!-- ================= القائمة الجانبية ================= -->
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" class="drawer" aria-hidden="true" aria-label="القائمة">
+    <div class="drawer-brand"><img src="img/logo-symbol.png" alt="" width="28" height="28" /><b>صرّاف</b></div>
+    <div class="drawer-head">
+      <img id="drawerPhoto" class="drawer-photo" alt="" width="72" height="72" hidden />
+      <div class="drawer-name" id="drawerName"></div>
+      <div class="drawer-sub" id="drawerSub"></div>
+    </div>
+    <div class="social-row" data-social></div>
+    <button class="contact-btn press" data-contact></button>
+    <nav class="drawer-nav">
+      <button class="press" data-go="wallet">محفظتي وحاسبة الربح</button>
+      <button class="press" data-go="settings"><span class="ni">⚙️</span>الإعدادات</button>
+      <button class="press" data-go="order"><span class="ni">↕️</span>ترتيب العملات</button>
+      <button class="press" data-go="notifications"><span class="ni">🔔</span>الإشعارات</button>
+      <button class="press" id="checkUpdBtn"><span class="ni">⬇️</span>فحص التحديثات</button>
+      <button class="press" data-go="about"><span class="ni">ℹ️</span>عن التطبيق</button>
+    </nav>
+    <div id="drawerVer" class="drawer-ver"></div>
+  </aside>
+
+  <!-- ================= قائمة المشاركة ================= -->
+  <div id="shareBackdrop" class="drawer-backdrop" hidden></div>
+  <div id="shareSheet" class="sheet" role="dialog" aria-modal="true" aria-label="شارك السعر" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head"><h2>شارك السعر</h2><button id="shareClose" class="ub-close" aria-label="إغلاق">×</button></div>
+    <p class="muted small">تُشارك الأسعار فقط، من دون بيانات محفظتك.</p>
+    <button class="sheet-opt press" data-share="post"><span class="so-ic" aria-hidden="true">🖼️</span><span><b>صورة منشور</b><small>فيسبوك · إنستغرام (4:5)</small></span></button>
+    <button class="sheet-opt press" data-share="story"><span class="so-ic" aria-hidden="true">📱</span><span><b>صورة ستوري</b><small>ستوري إنستغرام وفيسبوك · حالة واتساب (9:16)</small></span></button>
+    <button class="sheet-opt press" data-share="text"><span class="so-ic" aria-hidden="true">💬</span><span><b>نص بس</b><small>واتساب · تلغرام · رسائل</small></span></button>
+  </div>
+
+  <!-- ================= نافذة التحديث ================= -->
+  <div id="updBackdrop" class="drawer-backdrop" hidden></div>
+  <div id="updModal" class="sheet upd-sheet" role="dialog" aria-label="تحديث جديد" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <h2>في تحديث جديد ✨ <span id="updVer" class="tag num-font"></span></h2>
+    <div id="updNotes" class="upd-notes"></div>
+    <div id="updProgress" class="upd-progress" hidden>
+      <progress id="updBar" max="100" aria-label="تقدّم تنزيل التحديث"></progress>
+      <span id="updPct" class="muted small num-font" dir="ltr"></span>
+    </div>
+    <p id="updMsg" role="status" class="muted small"></p>
+    <div class="row-btns">
+      <button id="updGo" class="primary press">حدّث الآن</button>
+      <button id="updLater" class="ghost press">لاحقاً</button>
+    </div>
+  </div>
+
+  <!-- ================= زر فيديو الأسبوع العائم (خارج view-main لمنع أي تعارض مع السحب) ================= -->
+  <button id="videoBubble" type="button" class="video-bubble press" aria-label="فيديو الأسبوع" hidden>
+    <span class="vb-ring" aria-hidden="true"></span>
+    <span class="vb-play" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l11.02-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z"/></svg>
+    </span>
+    <span id="vbDot" class="vb-dot" aria-hidden="true">1</span>
+  </button>
+  <div id="videoPopBackdrop" class="drawer-backdrop" hidden></div>
+  <section id="videoPop" class="video-pop" role="dialog" aria-modal="true" aria-label="فيديو الأسبوع" hidden>
+    <button id="wvClose" class="tip-close" aria-label="إغلاق">×</button>
+    <div class="tip-title wv-head">🎬 فيديو الأسبوع · <span>عبد السلام ثلجة</span></div>
+    <h3 id="wvTitle" class="wv-title"></h3>
+    <p id="wvDesc" class="muted small wv-desc" hidden></p>
+    <div class="row-btns">
+      <button id="wvOpen" class="primary small-btn press wv-btn">▶ شاهد الفيديو الآن</button>
+      <button id="wvHide" class="ghost small-btn press">إخفاء</button>
+    </div>
+  </section>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <dialog id="unlock"><form id="gateForm">
+<h2>لوحة المطوّر</h2><label>كلمة سر المطوّر<input id="passcode" class="text-in" type="password" required autocomplete="current-password" dir="ltr"></label>
+<p id="gateMsg" role="alert"></p><div class="row-btns"><button class="primary" type="submit">دخول</button><button id="exitGate" class="ghost" type="button">إلغاء</button></div>
+</form></dialog>
+<script src="config.js"></script>
+  <script type="module" src="compat43.js"></script>
+<dialog id="appleGuide" class="wallet-dialog" aria-labelledby="installTitle"><h2 id="installTitle">صرّاف على الآيفون</h2><ol><li>افتح هذا الموقع في Safari واضغط زر المشاركة.</li><li>اختر «إضافة إلى الشاشة الرئيسية» ثم فعّل «فتح كتطبيق ويب» إذا ظهر.</li><li>اضغط «إضافة» وافتح صرّاف من الأيقونة الجديدة.</li></ol>
+  <p>الوصول خاص بحسابك. قد تحتاج لتسجيل الدخول من الأيقونة الجديدة.</p>
+  <button type="button" id="appleDone" class="primary press">تم</button>
+</dialog>
+</body>
+</html>

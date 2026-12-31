@@ -14,6 +14,8 @@ public class ApkUpdateTest {
     @Test public void onlyOfficialVersionedReleaseFiles() {
         String url = "https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v3.3.14/sarraf.apk";
         assertTrue(SarrafNativePlugin.allowedRelease(url));
+        assertTrue(SarrafNativePlugin.allowedRelease(url.replace("v3.3.14","v4.4.0")));
+        assertFalse(SarrafNativePlugin.allowedRelease(url.replace("v3.3.14","v4.4")));
         assertFalse(SarrafNativePlugin.allowedRelease(url.replace("https:", "http:")));
         assertFalse(SarrafNativePlugin.allowedRelease(url.replace("sarraf/releases", "another/releases")));
         assertFalse(SarrafNativePlugin.allowedRelease(url.replace("github.com", "github.com.example.org")));

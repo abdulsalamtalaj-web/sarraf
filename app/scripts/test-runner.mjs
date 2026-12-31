@@ -192,7 +192,7 @@ const ok = (name) => { n++; console.log('  ✓', name); };
 }
 for (const variant of ['stale', 'older', 'expired']) {
   const nowIso = '2026-11-13T10:00:00Z';
-  const apiResponse = { usd_syp: { buy: 152, sell: 153 }, fetched: nowIso, post_time: nowIso };
+  const apiResponse = { parser_v: 3, usd_syp: { buy: 152, sell: 153 }, fetched: nowIso, post_time: nowIso };
   if (variant === 'stale') apiResponse.stale_fallback = true;
   if (variant === 'older') apiResponse.post_time = '2026-11-13T09:40:00Z';
   if (variant === 'expired') apiResponse.post_time = '2026-11-12T09:40:00Z';
@@ -203,5 +203,30 @@ for (const variant of ['stale', 'older', 'expired']) {
   assert.equal(e.sent.length, 0);
   if (variant !== 'expired') assert.equal(e.kvJ('lastRates').usd_syp.buy, 140);
   ok('حجب التنبيه لبيانات قديمة: ' + variant);
+}
+{
+ const e=makeEnv({nowIso:'2026-12-30T01:00:00Z'});
+ await e.fire('configure',{channels:['a'],mode:'buy',change:{enabled:true,pct:1},alert:{enabled:true,dir:'above',value:140}});
+ await e.fire('watchTick');await e.fire('watchTick');
+ assert.equal(e.sent.length,1);
+ assert.equal(e.kvJ('lastRates').usd_syp.buy,146);
+ ok('جلسة متابعة السوق وتجنب تكرار التنبيه');
+}
+{
+ const nowIso='2026-12-30T01:00:00Z';
+ const e=makeEnv({nowIso});
+ await e.fire('configure',{channels:['a'],mode:'buy',alerts:{G21:{enabled:true,dir:'above',value:100}}});
+ await e.fire('quoteArrived',{rates:{post_time:nowIso,usd_syp:{buy:140,sell:141},gold:{post_time:nowIso,syp:{21:15000}},disagree:{spread:.08}}});
+ assert.equal(e.sent.length,0);
+ ok('تجاهل السعر المتضارب في التنبيه السريع');
+}
+{
+ const nowIso='2026-12-30T01:00:00Z',e=makeEnv({nowIso});
+ await e.fire('configure',{channels:['a'],mode:'buy',urgent:true,alerts:{TRY:{enabled:true,dir:'above',value:1}}});
+ for(const [post_time,buy] of [['2026-12-30T00:51:00Z',140],[nowIso,145],[nowIso,145]]){
+   await e.fire('quoteArrived',{rates:{post_time,usd_syp:{buy,sell:buy+1},try_syp:{buy:3,sell:4},quotes:{try_syp:{post_time,status:'derived'},usd_syp:{post_time,source:'syp2day',status:'verified',confirmations:['second']}}}});
+ }
+ assert.deepEqual([...e.sent].map(x=>x.id),[985]);
+ ok('حركة مؤكدة واحدة بلا تنبيه تركي محسوب');
 }
 console.log(`\n✓ ${n} اختبار للـ runner نجح`);

@@ -55,6 +55,20 @@ public class SarrafNativePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void watchMarket(PluginCall call) {
+        Context c=getContext();
+        Intent action=new Intent(c,MarketWatch.class);
+        Boolean enable=call.getBoolean("enable");
+        try {
+            if(Boolean.TRUE.equals(enable))androidx.core.content.ContextCompat.startForegroundService(c,action);
+            if(Boolean.FALSE.equals(enable))c.stopService(action);
+            JSObject result=new JSObject();
+            result.put("active",enable==null?MarketWatch.active():enable);
+            call.resolve(result);
+        }catch(RuntimeException e){call.reject("تعذّر تشغيل متابعة السوق");}
+    }
+
+    @PluginMethod
     public void setAppearance(PluginCall call) {
         boolean night = Boolean.TRUE.equals(call.getBoolean("night"));
         android.app.Activity activity = getActivity();

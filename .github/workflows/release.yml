@@ -1,121 +1,90 @@
-# مع كل push على main: اختبارات ← بناء APK موقّع ← GitHub Release فيه sarraf.apk ← تحديث docs/version.json
-# التطبيق بيقرأ version.json من GitHub Pages، وإذا في نسخة أحدث بيعرض "في تحديث جديد" وبينزّلها ويثبّتها.
-name: بناء ونشر صرّاف
-
+name: صرّاف 4.4
 on:
   push:
-    branches: [main]
-    paths-ignore:
-      - 'docs/version.json'
-      - '**.md'
+    branches: [release/android-4.4.0, main]
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
-
-permissions:
-  contents: write
-
 concurrency:
-  group: release
+  group: sarraf-android-${{ github.ref }}
   cancel-in-progress: false
-
+permissions:
+  contents: read
 jobs:
-  release:
+  candidate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: github.ref != 'refs/heads/main' || github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'إطلاق صرّاف 4.4')
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-
+        with:
+          persist-credentials: true
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-
+          node-version: 24
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
-
-      # رقم النسخة بيزيد تلقائياً من رقم التشغيل (أكبر من 5 = آخر نسخة يدوية)
-      - name: رقم النسخة
+      - name: Validate worker, app and website
+        shell: bash
         run: |
-          echo "VC=$((10 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          echo "VN=3.3.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
-
-      - name: اختبارات المحلّل (25 نشرة عيّنة + منطق القناتين)
-        working-directory: worker
-        run: node test/samples.test.mjs
-
-      - name: تجهيز الواجهة واختبارات مهام الخلفية
+          set -euo pipefail
+          npm ci --prefix worker
+          npm ci --prefix app
+          node app/scripts/sync-lib.mjs
+          for f in worker/test/{samples,activity,qa,worker,portfolio,release42,release43,release44}.test.mjs app/scripts/{test-runner,test-dashboard}.mjs;do node "$f";done
+          node worker/test/live-load.mjs 300
+          node qa/pack-web.mjs "$RUNNER_TEMP/website.js" --public
+          node worker/test/rc34.test.mjs "$RUNNER_TEMP/website.js"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          test -x "$BT/apksigner"
+          echo "$BT" >> "$GITHUB_PATH" 
+      - name: Build without signing keys
         working-directory: app
         run: |
-          npm ci
-          node scripts/sync-lib.mjs
-          node scripts/test-runner.mjs
-          sed -i "s/APP_VERSION: '[^']*'/APP_VERSION: '${VN}'/" www/config.js
-          npx cap sync android
-
-      # المفتاح من GitHub Secrets (ما بيكون أبداً بالكود)
-      - name: مفتاح التوقيع
+          ./node_modules/.bin/cap sync android
+          cd android
+          bash gradlew :app:testDebugUnitTest :app:assembleRelease -PversionCode=34 -PversionName=4.4 --no-daemon
+          mkdir "$RUNNER_TEMP/rc"
+          curl --fail --location --retry 1 https://github.com/abdulsalamtalaj-web/sarraf/releases/download/v3.3.13/sarraf.apk -o "$RUNNER_TEMP/previous.apk"
+      - name: Sign and verify continuity
+        if: github.ref == 'refs/heads/main' 
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::KEYSTORE_BASE64 مو موجود بالـ Secrets"; exit 1; fi
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          {
-            echo "storeFile=$RUNNER_TEMP/release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > app/android/keystore.properties
-
-      - name: بناء APK release
-        working-directory: app/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -PversionCode="$VC" -PversionName="$VN"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/sarraf.apk"
-
-      # لازم يكون نفس المفتاح القديم (وإلا ما بتنثبّت النسخة فوق النسخة الموجودة عند الناس)
-      - name: التأكد من التوقيع
-        run: |
-          rm -f "$RUNNER_TEMP/release.jks" app/android/keystore.properties
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/35.* 2>/dev/null | sort -V | tail -1)
-          [ -z "$BT" ] && BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          echo "build-tools: $BT"
-          OUT=$("$BT/apksigner" verify --print-certs sarraf.apk 2>&1) || { echo "$OUT"; exit 1; }
-          echo "$OUT" | grep -E "Signer #1 certificate (DN|SHA-256)"
-          echo "$OUT" | grep -q "46daa040e1a87961847ea2dae44b9aee244a44541b58cbda506c4c978105a25a" || { echo "::error::المفتاح مو نفس مفتاح صرّاف"; exit 1; }
-
-      - name: GitHub Release
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/rc-key.jks"' EXIT
+          printf '%s' "${KEYSTORE_BASE64:?}" | base64 -d > "$RUNNER_TEMP/rc-key.jks"
+          unset KEYSTORE_BASE64
+          apksigner sign --ks "$RUNNER_TEMP/rc-key.jks" --ks-key-alias "${KEY_ALIAS:?}" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$RUNNER_TEMP/rc/sarraf.apk" app/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          unset KEYSTORE_PASSWORD KEY_PASSWORD KEY_ALIAS
+          bash app/scripts/verify-candidate.sh "$RUNNER_TEMP/rc/sarraf.apk" "$RUNNER_TEMP/previous.apk"
+      - name: Publish 4.4 only after verification and advertise the matching APK
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          MSG: ${{ github.event.head_commit.message }}
+        shell: bash
         run: |
-          NOTES=$(printf '%s' "${MSG:-تحديث جديد}" | grep -viE '^(Co-Authored-By|Signed-off-by):')
-          gh release create "v$VN" sarraf.apk --title "صرّاف $VN" --notes "$NOTES" --latest
-
-      - name: تحديث version.json
-        env:
-          MSG: ${{ github.event.head_commit.message }}
-          REPO: ${{ github.repository }}
-        run: |
-          node -e '
-            const fs = require("fs");
-            const v = {
-              versionCode: Number(process.env.VC),
-              versionName: process.env.VN,
-              apkUrl: `https://github.com/${process.env.REPO}/releases/download/v${process.env.VN}/sarraf.apk`,
-              // ملاحظات التحديث = رسالة الـ commit بدون سطور التوقيع
-              notes: (process.env.MSG || "تحديث جديد").split("\n").filter((l) => !/^(Co-Authored-By|Signed-off-by):/i.test(l.trim())).join("\n").trim(),
-              date: new Date().toISOString(),
-            };
-            fs.writeFileSync("docs/version.json", JSON.stringify(v, null, 2) + "\n");
-          '
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          test "$(jq -r '.versionCode' docs/version.json)" = 23
+          rc="$RUNNER_TEMP/rc"
+          tag=v4.4.0
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" "$rc/sarraf.apk" --target "$GITHUB_SHA" --title 'صرّاف 4.4' --notes "$(jq -r .notes "$rc/version.candidate.json")" --latest
+          fi
+          gh release download "$tag" -p sarraf.apk -D "$RUNNER_TEMP/published"
+          cmp "$rc/sarraf.apk" "$RUNNER_TEMP/published/sarraf.apk"
+          cp "$rc/version.candidate.json" docs/version.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add docs/version.json
-          git commit -m "نسخة $VN [skip ci]"
-          git push
+          git commit -m 'إتاحة تنبيه تحديث صرّاف 4.4 [skip ci]'
+          git push origin HEAD:main

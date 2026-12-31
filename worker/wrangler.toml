@@ -27,7 +27,7 @@ id = "PUT_YOUR_KV_ID_HERE"
 [vars]
 # قنوات العملات بالترتيب (الأولى أساسية والباقي احتياطي)، اسم القناة فقط بدون t.me/
 # كل القنوات تُقرأ مع بعض؛ إذا اختلفت أكثر من 2% يظهر تنبيه "المصادر مختلفة" بالتطبيق.
-CHANNELS = "exchange_Currencyy,aboothman33"
+CHANNELS = "sp-today.com,syp2day,exchange_Currencyy,aboothman33"
 # قنوات الذهب. فارغ = نفس قنوات العملات.
 GOLD_CHANNELS = ""
 # احتياطي مجاني لسعر الأونصة بالدولار (بدون مفتاح)

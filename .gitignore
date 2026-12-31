@@ -26,6 +26,9 @@ share-preview.png
 
 # ===== ملفات مولّدة من scripts/sync-lib.mjs (بتنعمل بالبناء) =====
 app/www/lib/parser.js
+app/www/lib/bulletin.js
+app/www/lib/digits.js
+app/www/lib/reader.js
 app/www/lib/rates.js
 app/www/lib/social-icons.js
 app/www/runners/

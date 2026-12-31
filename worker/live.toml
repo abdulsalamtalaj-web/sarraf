@@ -16,7 +16,7 @@ tag = "v1"
 new_sqlite_classes = ["Market"]
 
 [vars]
-CHANNELS = "exchange_Currencyy,aboothman33"
+CHANNELS = "sp-today.com,syp2day,exchange_Currencyy,aboothman33"
 WATCH_ALARMS = "1"
 
 [[rules]]

@@ -8,7 +8,8 @@
 //   GET  /admin            لوحة إدارة صغيرة (محمية بـ ADMIN_TOKEN)
 //   POST /admin/api/*      عمليات الإدارة (لصق نشرة واتساب، تصحيح يدوي، تعطيل/ترتيب المصادر، اعتماد المعلّق)
 //   GET|POST /ingest/whatsapp   استقبال نشرات واتساب (Webhook رسمي أو دفع موثّق بـ INGEST_TOKEN)
-import { buildRates, DEFAULTS, JUMP_LIMIT, list } from './rates.js';
+import { readMarketPhotos } from './photos.js';
+import { buildRates, preserveGold, DEFAULTS, JUMP_LIMIT, list } from './rates.js';
 import { parseBulletin, parseGold, parseStructuredBulletin } from './parser.js';
 import CONTENT from '../content.json';
 import PRIVACY from '../privacy.html';
@@ -121,7 +122,7 @@ async function fetchWhatsappFeed(url, priority) {
         eur_syp: d.eur_syp || null,
         try_usd: d.try_usd || null,
         city: d.city || null,
-        post_time: d.post_time || d.fetched || null,
+        post_time: d.post_time || null,
       },
       gold: d.gold || null,
     };
@@ -135,7 +136,7 @@ async function readHistory(env) {
 }
 async function lastSaved(env) {
   const latest = await kvGet(env, KEYS.latest, null);
-  if (latest?.usd_syp) return { usd_syp: latest.usd_syp };
+  if (latest?.usd_syp) return latest;
   const h = await readHistory(env);
   const p = h[h.length - 1];
   return p ? { usd_syp: { buy: p.usd_buy, sell: p.usd_sell } } : null;
@@ -218,13 +219,14 @@ async function _computeRatesInner(env) {
   const body = await buildRates(activeChannels, null, () => fetchFxWorkerCached(fxUrl), {
     GOLD_CHANNELS: env.GOLD_CHANNELS || '',
     FX_API: fxUrl,
-    last,
+    last, readPhotos: readMarketPhotos,
     extraSources,
   });
 
   // إذا رُفضت نشرات بسبب قفزة > 10% نحفظها للمراجعة في لوحة الإدارة
   if (Array.isArray(body.rejected) && body.rejected.length) {
     for (const rej of body.rejected) {
+      if (rej.image_id || !rej.usd_syp || rej.pair!=='usd_syp') continue;
       await pushPending(env, {
         id: 'rej-' + rej.channel + '-' + (rej.post_time || Date.now()),
         source: rej.channel,
@@ -237,10 +239,16 @@ async function _computeRatesInner(env) {
     }
   }
 
+  if (!body.error && body.source_kind!=='manual' && last?.source_kind!=='manual') {
+    const prior=Date.parse(last?.post_time);
+    if (prior<=Date.now()+300000 && Date.parse(body.post_time)<prior)
+      return {error:'نشرة أقدم من آخر سعر محفوظ',sources_tried:body.sources_tried};
+    preserveGold(body,last);
+  }
   if (!body.error) {
     memCache = { t: Date.now(), body };
     // نكتب في KV فقط إذا تغيّر السعر/النشرة أو مضت 15 دقيقة (يحمي حد Cloudflare KV المجاني حتى مع مليون مستخدم!)
-    const sig = JSON.stringify([body.usd_syp, body.try_syp, body.eur_syp, body.gold?.usd, body.post_time, body.gold?.post_time]);
+    const sig = JSON.stringify([body.usd_syp, body.try_syp, body.eur_syp, body.gold?.usd, body.gold?.usd_buy, body.post_time, body.quotes]);
     if (sig !== lastKvSig || (Date.now() - lastKvWriteAt) >= KV_MIN_WRITE_MS) {
       lastKvSig = sig;
       lastKvWriteAt = Date.now();

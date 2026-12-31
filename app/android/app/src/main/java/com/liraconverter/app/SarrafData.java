@@ -27,7 +27,7 @@ public final class SarrafData {
     private static final String TAG = "SarrafData";
     public static final String PREFS = "sarraf_native";
     public static final String RUNNER_PREFS = "com.liraconverter.app.daily";
-    public static final int PARSER_VERSION = 2;
+    public static final int PARSER_VERSION = 3;
     public static final TimeZone DAMASCUS = TimeZone.getTimeZone("GMT+03:00");
 
     private SarrafData() {}
@@ -44,7 +44,7 @@ public final class SarrafData {
         double b = usd.optDouble("buy", Double.NaN);
         double s = usd.optDouble("sell", Double.NaN);
         if (Double.isNaN(b) || Double.isNaN(s) || b < 50.0 || s > 2000.0 || b > s) return false;
-        if (Math.abs(b - s) < 1e-6 && !r.has("try_syp") && !r.has("eur_syp")) return false;
+        if (Math.abs(b - s) < 1e-6 && r.isNull("try_syp") && r.isNull("eur_syp")) return false;
         return true;
     }
 
@@ -74,7 +74,7 @@ public final class SarrafData {
     }
 
     public static synchronized boolean saveLatest(Context c, JSONObject fresh) {
-        if (!isSaneRates(fresh) || fresh.optBoolean("stale_fallback")) return false;
+        if (!isSaneRates(fresh) || parseIso(fresh.optString("post_time"))<=0 || fresh.optBoolean("stale_fallback")) return false;
         JSONObject last = runnerJson(c, "lastRates");
         long previous = isSaneRates(last) ? parseIso(last.optString("post_time")) : 0;
         if (!RatePolicy.acceptPost(previous, parseIso(fresh.optString("post_time")), System.currentTimeMillis())) return false;
@@ -103,19 +103,25 @@ public final class SarrafData {
         if (iso == null || iso.length() < 19) return 0;
         try {
             String base = iso.substring(0, 19);
-            String tail = iso.substring(19).replaceAll("^\\.\\d+", "");
+            String tail = iso.substring(19);
+            int millis=0;
+            if(tail.startsWith(".")){
+                int end=1;
+                while(end<tail.length()&&Character.isDigit(tail.charAt(end)))end++;
+                if(end==1)return 0;
+                millis=Integer.parseInt((tail.substring(1,end)+"000").substring(0,3));
+                tail=tail.substring(end);
+            }
             SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            f.setLenient(false);
             if (tail.isEmpty() || tail.equals("Z")) {
                 f.setTimeZone(TimeZone.getTimeZone("UTC"));
-                return f.parse(base).getTime();
-            }
-            if (tail.matches("^[+-]\\d{2}:?\\d{2}$")) {
+            } else if (tail.matches("^[+-][0-9]{2}:?[0-9]{2}$")) {
                 String tz = tail.contains(":") ? tail : tail.substring(0, 3) + ":" + tail.substring(3);
+                if (Integer.parseInt(tz.substring(1,3))>23||Integer.parseInt(tz.substring(4))>59)return 0;
                 f.setTimeZone(TimeZone.getTimeZone("GMT" + tz));
-                return f.parse(base).getTime();
-            }
-            f.setTimeZone(TimeZone.getTimeZone("UTC"));
-            return f.parse(base).getTime();
+            } else return 0;
+            return f.parse(base).getTime()+millis;
         } catch (Exception e) {
             Log.w(TAG, "parseIso failed: " + iso, e);
             return 0;
@@ -259,8 +265,17 @@ public final class SarrafData {
         long ref = s.postAt > 0 ? s.postAt : s.at;
         if (ref <= 0) return "—";
         long ageH = (System.currentTimeMillis() - ref) / 3600_000L;
-        if (ageH >= 4) return compact ? ("قديم " + ageH + "س") : ("نشرة قديمة · " + timeOf(ref));
-        if (failed) return compact ? "تعذّر" : "تعذّر التحديث · " + timeOf(ref);
-        return compact ? timeOf(ref) : ((s.postAt > 0 ? "نشرة " : "تحديث ") + timeOf(ref));
+        if (ageH >= 4) return "محفوظ";
+        if (failed) return compact ? "تعذّر" : "تعذّر التحديث";
+        JSONObject current=runnerJson(c,"lastRates");
+        if(current!=null && parseIso(current.optString("post_time"))==ref){
+            JSONObject quotes=current.optJSONObject("quotes");
+            JSONObject quote=quotes==null?null:quotes.optJSONObject("usd_syp");
+            String status=quote==null?"":quote.optString("status");
+            if(current.optJSONObject("disagree")!=null||"conflict".equals(status))return "اختلاف أسعار";
+            if(current.optBoolean("stale_fallback")||"cached".equals(status)||"stale".equals(status))return "محفوظ";
+            if(!compact&&"verified".equals(status))return "توافق";
+        }
+        return "صرّاف";
     }
 }

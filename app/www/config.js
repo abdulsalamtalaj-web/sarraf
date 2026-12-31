@@ -1,13 +1,13 @@
 // ================== ملف إعدادات "صرّاف" (ملف واحد) ==================
 // كل القيم القابلة للتغيير هون. عدّل، اعمل push، والتحديث بيوصل للناس لحاله.
 window.APP_CONFIG = {
-  APP_VERSION: '3.3', // بيتبدّل تلقائياً بالبناء على GitHub (رقم النسخة الحقيقي من الـ APK)
+  APP_VERSION: '4.4', // بيتبدّل تلقائياً بالبناء على GitHub (رقم النسخة الحقيقي من الـ APK)
   // رقم حزمة الواجهة للتحديث الهوائي عبر الـ Worker (اختياري). الـ APK فيه الحزمة رقم 1
   WEB_BUILD: 1,
 
   // ---- مصادر الأسعار ----
   // قناة التلغرام الأساسية أولاً، والباقي احتياط
-  CHANNELS: ['exchange_Currencyy', 'aboothman33'],
+  CHANNELS: ['sp-today.com', 'syp2day', 'exchange_Currencyy', 'aboothman33'],
   // رابط الـ Worker بعد نشره (مثال: 'https://sarraf-rates.NAME.workers.dev/rates'). فارغ = قراءة تلغرام مباشرة
   LIVE_URL: 'https://sarraf-live.sarraf-thalji.workers.dev', // بث الأسعار وإحصائيات الاستخدام الاختيارية
   API_URL: '',
@@ -47,7 +47,7 @@ window.APP_CONFIG = {
     tagline: 'عملت هالتطبيق ببلاش لأهل بلدي',
     subtitle: 'مطوّر تطبيقات وصانع محتوى طبي',
     // حط صورتك بهالمسار: app/www/img/developer.png (مربعة). إذا مو موجودة، دائرة الصورة بتختفي.
-    photo: 'img/developer.png',
+    photo: '',
   },
 
   // ---- زر "بدك تطبيق أو تصميم لشغلك؟ تواصل معي" (واتساب) ----

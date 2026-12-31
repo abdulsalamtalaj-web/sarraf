@@ -31,7 +31,7 @@ export function lineChart(points, { color = '#3B82F6', dec = 2, id = 'c' } = {})
     <path d="${area}" fill="url(#g-${id})"/>
     <path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
     <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="3.5" fill="${color}"/>
-    <text class="ax" x="${PAD.l}" y="${VH - 4}" text-anchor="start">${dayLabel(t0)}</text>
-    <text class="ax" x="${VW - PAD.r}" y="${VH - 4}" text-anchor="end">${dayLabel(t1)}</text>
+    <text class="ax" x="${PAD.l}" y="${VH - 4}" text-anchor="start">بداية الفترة</text>
+    <text class="ax" x="${VW - PAD.r}" y="${VH - 4}" text-anchor="end">نهاية الفترة</text>
   </svg>`;
 }

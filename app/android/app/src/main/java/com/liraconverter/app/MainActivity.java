@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(SarrafNativePlugin.class);
+        registerPlugin(WalletAuthPlugin.class);
         handleUpdateIntent(getIntent());
         // التحديث الهوائي: إذا آخر حزمة واجهة ما اشتغلت، منرجع للي قبلها قبل ما Capacitor يحمّلها
         Ota.guard(this);

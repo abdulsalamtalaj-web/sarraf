@@ -1,13 +1,15 @@
 // Public subscribers never initiate source fetches. Only the scheduler or the authenticated operator can refresh.
+import {sourceURL} from './parser.js';
 import dashboard from './stats.html';
 import { activity, record, dayOf } from './activity.js';
-import { buildRates, DEFAULTS, list } from './rates.js';
+import { readMarketPhotos } from './photos.js';
+import { buildRates, preserveGold, DEFAULTS, list } from './rates.js';
 
 const ROOMS = 8;
 const group = (env, name) => env.MARKET.get(env.MARKET.idFromName(name));
 const minute = 60000;
 const signature = r => JSON.stringify([r.post_time, r.source, r.usd_syp, r.try_syp, r.eur_syp,
-  r.try_usd, r.remit, r.gold, r.disagree]);
+  r.try_usd, r.remit, r.gold, r.disagree,r.quotes,r.sources_tried]);
 const recent = r => r && Date.now() - Date.parse(r.fetched) < 150000;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -41,6 +43,7 @@ export default {
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
       'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff',
     } });
+    if (path === '/rates') return group(env, 'collector').fetch('https://internal/rates');
     if (path === '/status') return group(env, 'collector').fetch('https://internal/status');
     if (path !== '/live') return json({ error: 'not found' }, 404);
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'WebSocket required' }, 426);
@@ -97,26 +100,30 @@ export class Market {
 
   async collect() {
     const channels = list(this.env.CHANNELS || DEFAULTS.CHANNELS);
-    const next = await buildRates(channels, ch => download('https://t.me/s/' + encodeURIComponent(ch)
-      + '?_b=' + Math.floor(Date.now() / 15000), 'text'), () => this.fx(), { last: this.latest });
+    // Use the shared page adapter, with a longer site cache than Telegram.
+    const next = await buildRates(channels, async ch => {
+      if (ch==='sp-today.com' && this.site && Date.now()-this.site.at<120000) return this.site.text;
+      const text=await download(sourceURL(ch,'_b='+Math.floor(Date.now()/15000)),'text');
+      if (ch==='sp-today.com') this.site={at:Date.now(),text};
+      return text;
+    },()=>this.fx(),{last:this.latest,readPhotos:readMarketPhotos});
     const post = Date.parse(next.post_time);
-    if (next.error || !Number.isFinite(post) || post < Date.parse(this.latest?.post_time)) {
+    if (next.error || !Number.isFinite(post) || (Date.parse(this.latest?.post_time)<=Date.now()+300000 && post < Date.parse(this.latest?.post_time))) {
       return json({ error: 'no valid bulletin', sources: next.sources_tried?.map(({channel,ok,error})=>({channel,ok,error})) }, 503);
     }
-    if (this.latest?.gold && (!next.gold || Date.parse(next.gold.post_time) < Date.parse(this.latest.gold.post_time))) {
-      next.gold = this.latest.gold;
-    }
+    preserveGold(next,this.latest);
     // Suppress redundant sends and storage writes between one-minute heartbeats.
     if (this.env.WATCH_ALARMS === '1' && this.latest && signature(next) === signature(this.latest)
         && Date.now() - Date.parse(this.latest.fetched) < 50000) return json({ ok: true });
-    this.latest = next;
-    await this.state.storage.put('latest', next);
     const body = JSON.stringify(next);
     const sent = await Promise.all(Array.from({length: ROOMS}, async (_, i) => {
       const r = await group(this.env, 'view-' + i).fetch('https://internal/send', { method: 'POST', body });
       if (!r.ok) throw new Error('room unavailable');
       return (await r.json()).count;
     }));
+    // Commit only after all rooms acknowledge. Retry partial broadcasts on the next poll.
+    await this.state.storage.put('latest', next);
+    this.latest = next;
     this.audience = { count: sent.reduce((sum, n) => sum + n, 0), at: Date.now() };
     await this.state.storage.put('audience', this.audience);
     return json({ ok: true });
@@ -127,6 +134,13 @@ export class Market {
     if (path === '/record') return record(this.state.storage, dayOf(), await req.json());
     if (path === '/clean') return record(this.state.storage, dayOf(), 'clean');
     if (path === '/report') return record(this.state.storage, dayOf(), null);
+    if (path === '/rates') {
+      const r=this.latest, now=Date.now();
+      if (!recent(r) || r.parser_v!==3 || Date.parse(r.fetched)>now+300000 || r.stale_fallback)
+        return json({error:'no recent check'},503);
+      const {sources_tried,rejected,...snapshot}=r;
+      return json(snapshot);
+    }
     if (path === '/status') {
       const r = this.latest;
       return json({ ok: !!recent(r), fetched: r?.fetched, post_time: r?.post_time, source: r?.source }, recent(r) ? 200 : 503);
@@ -134,7 +148,7 @@ export class Market {
     if (path === '/audience') return json(this.audience ?? null);
     if (path === '/watch') {
       const alarm = await this.state.storage.getAlarm();
-      if (alarm && alarm > Date.now() - minute) return json({ scheduled: true });
+      if (alarm && alarm > Date.now() - minute && alarm <= Date.now()+minute && recent(this.latest)) return json({ scheduled: true });
       return this.poll();
     }
     if (path === '/poll') return this.poll();

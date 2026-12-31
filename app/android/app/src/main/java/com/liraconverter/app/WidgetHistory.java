@@ -22,7 +22,7 @@ final class WidgetHistory {
     static synchronized WidgetHistory read(Context c, SarrafData.Snapshot s) {
         JSONArray next = new JSONArray();
         if (s == null || s.at <= 0) return new WidgetHistory(next);
-        long hour = s.at / HOUR;
+        long hour = (s.postAt>0?s.postAt:s.at) / HOUR;
         try {
             JSONArray old = new JSONArray(SarrafData.prefs(c).getString(KEY, "[]"));
             for (int i = 0; i < old.length(); i++) {
@@ -39,6 +39,14 @@ final class WidgetHistory {
             SarrafData.prefs(c).edit().remove(KEY).apply();
         }
         return new WidgetHistory(next);
+    }
+
+    String change() {
+        int count=samples.length();
+        if(count<2)return "";
+        double start=samples.optJSONObject(0).optDouble("usd");
+        double end=samples.optJSONObject(count-1).optDouble("usd");
+        return start>0&&end>0?String.format(java.util.Locale.US,"%+.1f%%",100*(end/start-1)):"";
     }
 
     void bind(Context c, RemoteViews views, int id, String key) {

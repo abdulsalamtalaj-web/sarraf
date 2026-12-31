@@ -69,7 +69,9 @@ public class RatesWidget extends AppWidgetProvider {
         SarrafData.Snapshot s = SarrafData.latest(c);
         WidgetHistory history = WidgetHistory.read(c, s);
         String arrow = s == null ? "" : s.usdDir > 0 ? "▲" : s.usdDir < 0 ? "▼" : "";
-        int arrowColor = c.getColor(s != null && s.usdDir < 0 ? R.color.widget_down : R.color.widget_up);
+        String delta=history.change();
+        if(!delta.isEmpty())arrow=delta;
+        int arrowColor = c.getColor((!delta.isEmpty()?delta.startsWith("-"):s != null && s.usdDir < 0) ? R.color.widget_down : R.color.widget_up);
 
         for (int id : ids) {
             RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_rates);
@@ -78,6 +80,7 @@ public class RatesWidget extends AppWidgetProvider {
             history.bind(c, v, R.id.w_try_trace, "try");
             v.setTextViewText(R.id.w_time, refreshing ? "جاري التحديث…" : SarrafData.widgetTimeLabel(c, s, false));
             v.setTextViewText(R.id.w_usd_arrow, arrow);
+            v.setContentDescription(R.id.w_usd_arrow,"تغيّر الشراء منذ أول قراءة متاحة خلال 24 ساعة "+delta);
             v.setTextColor(R.id.w_usd_arrow, arrowColor);
 
             v.setTextViewText(R.id.w_usd_b, s == null ? "—" : SarrafData.fmt(s.usdBuy, 2));

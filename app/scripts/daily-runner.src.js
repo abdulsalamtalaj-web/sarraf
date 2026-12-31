@@ -72,11 +72,11 @@ async function getRates(s) {
     try {
       const sep = s.apiUrl.indexOf('?') >= 0 ? '&' : '?';
       const d = await fetchTimed(s.apiUrl + sep + bucket, 8000);
-      if (d && d.usd_syp) return d;
+      if (d && d.parser_v===3 && d.usd_syp) return d;
     } catch (e) { /* ننتقل للقراءة المباشرة */ }
   }
   const page = async (ch) => {
-    return fetchTimed('https://t.me/s/' + encodeURIComponent(ch) + '?' + bucket, 9000, true);
+    return fetchTimed(sourceURL(ch,bucket), 9000, true);
   };
   const fx = async () => {
     const cached = kvGet('fxCache');
@@ -86,14 +86,14 @@ async function getRates(s) {
       if (rates) kvSet('fxCache', { at: Date.now(), rates });
       return rates;
     } catch (e) {
-      if (cached && cached.rates) return cached.rates;
+      if (cached && cached.rates && Date.now()-cached.at<86400000) return cached.rates;
       throw e;
     }
   };
   const last = kvGet('lastRates');
-  const d = await buildRates(s.channels || ['exchange_Currencyy', 'aboothman33'], page, fx, {
+  const d = await buildRates(s.channels || ['sp-today.com', 'syp2day', 'exchange_Currencyy', 'aboothman33'], page, fx, {
     GOLD_CHANNELS: s.goldChannels || '',
-    last: last ? { usd_syp: last.usd_syp, post_time: last.post_time, fetched: last.fetched } : null,
+    last: last?.parser_v===3 ? last : null,
   });
   if (d.error) throw new Error(d.error);
   return d;
@@ -113,8 +113,7 @@ async function fresh(s) {
     if (r.stale_fallback || !(pair.buy >= 50 && pair.sell <= 2000 && pair.buy <= pair.sell)
         || (old && (Date.parse(r.post_time) || 0) < Date.parse(old.post_time))
         || minutesSince(r.post_time) < -5) return { r: old || r, stale: true };
-    if (old && old.gold && old.gold.source !== 'gold-api'
-        && (!r.gold || Date.parse(old.gold.post_time) > Date.parse(r.gold.post_time))) r.gold = old.gold;
+    preserveGold(r,old);
     kvSet('lastRates', r);
     return { r, stale: staleQuote(r) };
   } catch (e) {
@@ -137,14 +136,14 @@ async function weeklyVideoLine(s, today) {
 
 function g21Usd(r, mode) {
   if (!r || !r.gold) return null;
-  if (mode === 'buy' && r.gold.usd_buy && r.gold.usd_buy['21']) return r.gold.usd_buy['21'];
+  if (mode === 'buy') return r.gold.usd_buy?.['21']??null;
   if (r.gold.usd && r.gold.usd['21']) return r.gold.usd['21'];
   return null;
 }
 function g21Syp(r, mode) {
   if (!r || !r.gold) return null;
   if (mode === 'buy' && r.gold.syp_buy && r.gold.syp_buy['21']) return r.gold.syp_buy['21'];
-  if (r.gold.syp && r.gold.syp['21']) return r.gold.syp['21'];
+  if (mode !== 'buy' && r.gold.syp && r.gold.syp['21']) return r.gold.syp['21'];
   const u = g21Usd(r, mode);
   return u && r.usd_syp && r.usd_syp[mode] ? u * r.usd_syp[mode] : null;
 }
@@ -201,7 +200,7 @@ function upcomingSlot(s, ms) {
 // تنبيه سعر محدد: يرجع true إذا انبعت إشعار
 async function checkAlert(s, r) {
   const a = s.alert;
-  if (!a || !a.enabled || !(a.value > 0) || !r || !r.usd_syp) return false;
+  if (!a || !a.enabled || !(a.value > 0) || !r || !r.usd_syp || !allowsAlert(r,'usd_syp')) return false;
   const mode = s.mode === 'sell' ? 'sell' : 'buy';
   const price = r.usd_syp[mode];
   const sig = a.dir + ':' + a.value;
@@ -223,7 +222,7 @@ async function checkAlert(s, r) {
 // عند تغيّر السعر: الدولار/التركي/الذهب (المفعّلين) مقارنة بآخر سعر بلّغنا عنه
 async function checkChange(s, r) {
   const c = s.change;
-  if (!c || !c.enabled || !r || !r.usd_syp) return false;
+  if (!c || !c.enabled || !r || !r.usd_syp || r.disagree || r.source_kind==='manual') return false;
   const pct = Number(c.pct) > 0 ? Number(c.pct) : 1;
   const minMs = (Number(c.minHours) > 0 ? Number(c.minHours) : 2) * 3600000;
   const mode = s.mode === 'sell' ? 'sell' : 'buy';
@@ -232,6 +231,10 @@ async function checkChange(s, r) {
   if (order.indexOf('USD') >= 0) cur.USD = r.usd_syp[mode];
   if (order.indexOf('TRY') >= 0 && r.try_syp) cur.TRY = r.try_syp[mode];
   if (order.indexOf('GOLD') >= 0 && !staleQuote(r.gold)) { const g = g21Syp(r, mode); if (g) cur.GOLD = g; }
+  for(const [k,name] of [['USD','usd_syp'],['GOLD','gold'],['TRY','try_syp']]){
+    const q=r.quotes?.[name];
+    if(!allowsAlert(r,name==='gold'?'gold_21':name))delete cur[k];
+  }
   const base = kvGet('changeBase');
   if (!base) { kvSet('changeBase', cur); return false; }
   const names = { USD: 'الدولار', TRY: 'التركي', GOLD: 'غرام 21' };
@@ -241,7 +244,7 @@ async function checkChange(s, r) {
     const d = ((cur[k] - base[k]) / base[k]) * 100;
     if (Math.abs(d) >= pct) moved.push((d > 0 ? '▲ ' : '▼ ') + names[k] + ' ' + (d > 0 ? '+' : '') + d.toFixed(1) + '% → ' + fmt(cur[k], k === 'GOLD' ? 0 : 2) + ' ل.س');
   }
-  if (!moved.length) return false;
+  if (!moved.length) {kvSet('changeBase',{...cur,...base});return false;}
   const last = kvGet('changeAt') || 0;
   if (Date.now() - last < minMs) return false; // حد أقصى إشعار كل ساعتين (والأساس بيضل متل ما هو)
   await CapacitorNotifications.schedule([{
@@ -271,13 +274,14 @@ addEventListener('dailyCheck', async (resolve, reject) => {
     const needChange = s.change && s.change.enabled;
     const needWidget = !s.nativeWidgets && kvGet('widgetOn') === true && age >= WIDGET_EVERY_MIN;
     const needBgKeepFresh = s.bgRefresh === true && age >= WIDGET_EVERY_MIN; // تحديث تلقائي بالخلفية للتطبيق حتى بدون ويدجت
-    if (!needMorning && !needAlert && !needChange && !needWidget && !needBgKeepFresh) return resolve();
+    if (!s.urgent && !s.recovery && !Object.values(s.alerts||{}).some(x=>x.enabled) && !needMorning && !needAlert && !needChange && !needWidget && !needBgKeepFresh) return resolve();
 
     // The native widget may have just fetched the quote. Check alerts even then.
     const { r, stale } = age >= 0 && age < CHECK_EVERY_MIN && last && last.usd_syp
       ? { r: last, stale: staleQuote(last) } : await fresh(s);
     if (needMorning) await prepareMorning(s, r, stale, slot.key);
-    if (!stale) { await checkAlert(s, r); await checkChange(s, r); }
+    await extendedAlerts(s,r,stale);
+    if (!stale && !r.disagree) { await checkAlert(s, r); await checkChange(s, r); }
     resolve();
   } catch (e) { console.error('dailyCheck', e); reject(e); }
 });
@@ -290,7 +294,7 @@ addEventListener('configure', (resolve, reject, args) => {
     // تغيير الأوقات بيسمح بتجهيز نص جديد
     if (JSON.stringify(timesOf(prev)) !== JSON.stringify(timesOf(next))) kvSet('preparedKey', '');
     // تغيير نسبة التغيّر أو العملات المفعّلة: أساس جديد للمقارنة
-    if (JSON.stringify(prev.change || null) !== JSON.stringify(next.change || null)
+    if (prev.mode!==next.mode||JSON.stringify(prev.change || null) !== JSON.stringify(next.change || null)
       || JSON.stringify(prev.order || null) !== JSON.stringify(next.order || null)) CapacitorKV.remove('changeBase');
     kvSet('settings', next);
     resolve();
@@ -312,8 +316,59 @@ addEventListener('alertNow', async (resolve, reject) => {
   try {
     const s = kvGet('settings') || {};
     const { r, stale } = await fresh(s);
-    const sent = stale ? false : await checkAlert(s, r);
+    await extendedAlerts(s,r,stale);
+    const sent = stale || r.disagree ? false : await checkAlert(s, r);
     if (!stale) await checkChange(s, r);
     resolve({ sent });
   } catch (e) { reject(e); }
+});
+
+addEventListener('watchTick',async(resolve,reject)=>{
+  try{
+    const s=kvGet('settings')||{};
+    const {r,stale}=await fresh(s);
+    await extendedAlerts(s,r,stale);
+    if(!stale&&!r.disagree){await checkAlert(s,r);await checkChange(s,r);}
+    resolve({ok:!stale});
+  }catch(e){reject(e);}
+});
+addEventListener('widgetFetch', async (resolve,reject) => {
+  try {
+    const s=kvGet('settings')||{};
+    resolve(await getRates({...s,apiUrl:''}));
+  } catch(e) {reject(e);}
+});
+
+async function extendedAlerts(s,r,stale) {
+  if(stale||!r||r.disagree||r.source_kind==="manual"){if(s.recovery)kvSet('outage',true);return;}
+  const mode=s.mode==='sell'?'sell':'buy';
+  const notify=async (id,body)=>CapacitorNotifications.schedule([{id,title:'صرّاف',body,smallIcon:'ic_stat_sarraf',autoCancel:true,scheduleAt:new Date(Date.now()+1000)}]);
+  if(s.urgent){
+    const shift=marketShift(r,kvGet('shift44')||{});
+    kvSet('shift44',shift.next);if(shift.body)await notify(985,shift.body);
+  }else kvSet('shift44',{});
+  if(s.recovery&&kvGet('outage')){await notify(970,'رجعت نشرات السوق');kvSet('outage',false);}
+  for(const [idx,key] of ['EUR','TRY','G21','G18','G24','SAR','AED','JOD','KWD'].entries()){
+    const a=s.alerts?.[key],done='hit.'+key;
+    if(!a?.enabled){kvSet(done,null);continue;}
+    const sig=[mode,a.dir,a.value].join('/');
+    if(!(a.value>0)||kvGet(done)===sig)continue;
+    const k=key.slice(1), g=r.gold, gold=key[0]==='G';
+    const q=r.quotes?.[gold?'gold_'+k:key.toLowerCase()+'_syp']||(gold?r.quotes?.gold:null);
+    if(!allowsAlert(r,gold?'gold_'+k:key.toLowerCase()+'_syp'))continue;
+    if(gold&&(!g||q?.status==='derived'||staleQuote(q||g)))continue;
+    const p=gold? (mode==='buy'?g.syp_buy?.[k]:g.syp?.[k])??((mode==='buy'?g.usd_buy?.[k]:g.usd?.[k])*r.usd_syp[mode])
+      : (r[key.toLowerCase()+'_syp']||r.remit?.[key.toLowerCase()+'_syp'])?.[mode];
+    if(!(p>0)||!(a.dir==='below'?p<=a.value:p>=a.value))continue;
+    await notify(971+idx,(gold?'ذهب '+k:key)+' وصل إلى '+fmt(p,3)+' ل.س');
+    kvSet(done,sig);
+  }
+}
+addEventListener('quoteArrived',async (resolve,reject,args)=>{
+  try{
+    const s=kvGet('settings')||{},r=args.rates;
+    await extendedAlerts(s,r,staleQuote(r));
+    if(!staleQuote(r)&&!r.disagree){await checkAlert(s,r);await checkChange(s,r);}
+    resolve();
+  }catch(e){reject(e);}
 });

@@ -9,8 +9,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         // على GitHub Actions الرقمين بيجوا من رقم التشغيل (-PversionCode= -PversionName=)
-        versionCode((project.findProperty("versionCode") ?: "6") as Integer)
-        versionName((project.findProperty("versionName") ?: "3.3") as String)
+        versionCode((project.findProperty("versionCode") ?: "34") as Integer)
+        versionName((project.findProperty("versionName") ?: "4.4") as String)
         // الموبايلات الحقيقية كلها ARM: حذف x86 و x86_64 يوفّر حوالي 3.7 ميغا من مكتبات محرك الخلفية
         // (لتجربة على محاكي x86_64 بدون ترجمة ARM: ./gradlew assembleDebug -PwithX86)
         ndk {
@@ -38,6 +38,12 @@ android {
             }
         }
     }
+    if (project.hasProperty('privatePreview')) {
+        buildTypes.debug.applicationIdSuffix = '.qa44.rc34'
+        buildTypes.debug.versionNameSuffix = '-qa'
+        buildTypes.debug.debuggable = false
+        sourceSets.debug.res.srcDirs += ['src/preview/res']
+    }
     buildTypes {
         release {
             if (ksFile.exists()) { signingConfig signingConfigs.release }
@@ -56,6 +62,7 @@ repositories {
 }
 
 dependencies {
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3'
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
@@ -78,4 +85,17 @@ try {
     }
 } catch(Exception e) {
     logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}
+
+// A staged local gate or preview endpoint must never enter a release build.
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doFirst {
+        def config = file('src/main/assets/public/config.js').text
+        def nativeConfig = new groovy.json.JsonSlurper().parse(file('src/main/assets/capacitor.config.json'))
+        if (project.hasProperty('privatePreview') || nativeConfig.appId != 'com.liraconverter.app' ||
+            config =~ /LOCAL_GATE|PRIVATE_PREVIEW|WEB_PREVIEW|\.chatgpt\.site/ ||
+            !config.contains("APP_VERSION: '${android.defaultConfig.versionName}'")) {
+            throw new GradleException('Preview assets present. Sync clean production assets before release.')
+        }
+    }
 }

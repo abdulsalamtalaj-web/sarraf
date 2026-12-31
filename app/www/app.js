@@ -1,10 +1,19 @@
+import {setupAppleInstall} from './lib/photo-sheet.js';
+import {entry,bindAmounts,exact} from './lib/amount-choice.js';
+import {labels,historyPoint,series,dailyReport,observations} from './lib/history.js';
+import {setupPush} from './lib/web-push.js';
+import {setupWallet} from './lib/wallet.js';
+import {bids} from './lib/portfolio.js';
+let paintWallet;
+import {readPhotos} from './lib/bulletin.js';
+import {phonePhoto} from './lib/phone-photos.js';
 import { setupActivity } from './lib/activity.js';
 import { liveFeed } from './lib/live.js';
 // صرّاف 3.3 — منطق التطبيق: الأسعار، الذهب، التحويل، قديم⇄جديد، ترتيب العملات، الرسم البياني، المشاركة،
 // الإشعارات (أوقات + تغيّر السعر + سعر محدد)، الويدجت، القائمة، البطاقة الطبية، التحديث من GitHub
 import { priceTrace, setupDashboard } from './lib/dashboard.js';
-import { buildRates } from './lib/rates.js';
-import { normalizeDigits } from './lib/parser.js';
+import { buildRates, preserveGold, photoDecision, allowsAlert,trackLayout,marketShift } from './lib/rates.js';
+import { normalizeDigits, parseAmount, sourceURL } from './lib/parser.js';
 import { SOCIAL_ICONS } from './lib/social-icons.js';
 import { amountToWords } from './lib/words.js';
 import { lineChart } from './lib/chart.js';
@@ -97,7 +106,7 @@ function goldUsd(r, k, mode) {
   const g = r?.gold;
   if (!g) return null;
   if (k === 'ounce') return g.ounce_usd ?? null;
-  if (mode === 'buy' && g.usd_buy?.[k] != null) return g.usd_buy[k];
+  if (mode === 'buy') return g.usd_buy?.[k]??(g.syp_buy?.[k]?g.syp_buy[k]/r.usd_syp.sell:null);
   if (g.usd?.[k] != null) return g.usd[k];
   const s = (mode === 'buy' && g.syp_buy?.[k] != null) ? g.syp_buy[k] : g.syp?.[k];
   return s && r.usd_syp?.[mode] ? s / r.usd_syp[mode] : null;
@@ -107,7 +116,7 @@ function goldSyp(r, k, mode) {
   const g = r?.gold;
   if (!g) return null;
   if (k === 'ounce') return g.ounce_usd && r.usd_syp?.[mode] ? g.ounce_usd * r.usd_syp[mode] : null;
-  if (mode === 'buy' && g.syp_buy?.[k] != null) return g.syp_buy[k];
+  if (mode === 'buy') return g.syp_buy?.[k]??(g.usd_buy?.[k]?g.usd_buy[k]*r.usd_syp.buy:null);
   if (g.syp?.[k] != null) return g.syp[k];
   const u = goldUsd(r, k, mode);
   return u && r.usd_syp?.[mode] ? u * r.usd_syp[mode] : null;
@@ -127,7 +136,7 @@ function goldIn(r, k, cur, mode) {
 }
 
 function isValidRates(r) {
-  if (!r || !r.usd_syp) return false;
+  if (!r || !r.usd_syp || r.parser_v!==3 || !Date.parse(r.post_time) || Date.parse(r.post_time)>Date.now()+300000) return false;
   const { buy, sell } = r.usd_syp;
   if (!Number.isFinite(buy) || !Number.isFinite(sell) || buy < 50 || sell > 2000 || sell < buy) return false;
   // رفض أي كاش قديم مسموم (مثل 36/36 أو رقم وحيد بدون تركي ويورو)
@@ -224,7 +233,7 @@ const ago = (iso) => {
   if (h < 48) return 'من ' + plural(h, 'ساعة', 'ساعتين', 'ساعات');
   return 'من ' + plural(Math.round(h / 24), 'يوم', 'يومين', 'أيام');
 };
-const parseAmount = (s) => { const v = parseFloat(normalizeDigits(String(s)).replace(/[,\s]/g, '')); return Number.isFinite(v) ? v : 0; };
+
 
 // ================= عدّاد الأرقام (count-up) بدون تسرّب إطارات =================
 const shown = new Map(); // آخر قيمة معروضة لكل مفتاح
@@ -289,6 +298,7 @@ async function openExternal(url) {
 
 // ================= جلب الأسعار =================
 function apiUrl() {
+  if(CFG.WEB_PREVIEW||CFG.PUBLIC_WEB) return location.origin+"/rates";
   const configured = (store.get(LS.api) ?? CFG.API_URL ?? '').trim();
   if (configured) return configured;
   // في معاينة المتصفح المحلية فقط (dev-server): استخدم /rates المحلي تلقائياً بدل فشل CORS
@@ -298,9 +308,12 @@ function apiUrl() {
 // القنوات: اختيار المطوّر من الإعدادات المخفية، وإلا الإعدادات عن بعد (/update)، وإلا config.js
 function channels() {
   const c = store.get(LS.channels);
-  if (c && c.length) return c;
+  if (Array.isArray(c) && c.length) return c;
   const r = store.get(LS.remote);
-  return r && Array.isArray(r.channels) && r.channels.length ? r.channels : CFG.CHANNELS;
+  // Upgrade the previous remote defaults without touching explicit owner overrides.
+  if (!Array.isArray(r?.channels) || !r.channels.length ||
+      r.channels.join(',')==='exchange_Currencyy,aboothman33') return CFG.CHANNELS;
+  return r.channels;
 }
 function workerPath(path) {
   const a = apiUrl();
@@ -360,10 +373,10 @@ async function fetchFxCached() {
       return j.rates;
     }
   } catch (e) {
-    if (cached && cached.rates) return cached.rates; // احتياط من الكاش عند تعذّر الشبكة
+    if (cached?.rates && Date.now()-cached.at<86400000) return cached.rates; // احتياط من الكاش عند تعذّر الشبكة
     throw e;
   }
-  return cached?.rates || null;
+  return cached?.rates && Date.now()-cached.at<86400000 ? cached.rates : null;
 }
 
 class SuspectError extends Error { constructor(msg, rejected, fromWorker) { super(msg); this.rejected = rejected; this.fromWorker = fromWorker; } }
@@ -379,14 +392,14 @@ async function fetchFromWorker(url, manual = false) {
 async function fetchDirect(manual = false) {
   // في التحديث التلقائي نجمع الطلبات ضمن نافذة 30 ثانية؛ وفي السحب اليدوي كسر كاش فوري
   const tok = manual ? `_t=${Date.now()}` : `_b=${Math.floor(Date.now() / 30000)}`;
-  const page = ch => fetchWithTimeout(`https://t.me/s/${encodeURIComponent(ch)}?${tok}`, 8500, res => {
+  const page = ch => fetchWithTimeout(sourceURL(ch,tok), 8500, res => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.text();
   });
   const last = isValidRates(state.rates)
-    ? { usd_syp: state.rates.usd_syp, post_time: state.rates.post_time, fetched: state.lastOkAt }
+    ? state.rates
     : null;
-  const d = await buildRates(channels(), page, fetchFxCached, { GOLD_CHANNELS: CFG.GOLD_CHANNELS || '', last });
+  const d = await buildRates(channels(), page, fetchFxCached, { GOLD_CHANNELS: CFG.GOLD_CHANNELS || '', last, readPhotos:html=>readPhotos(html,phonePhoto) });
   if (d.error) { if (d.rejected) throw new SuspectError(d.error, d.rejected, false); throw new Error(d.error); }
   return d;
 }
@@ -408,13 +421,7 @@ async function syncFromBackground() {
     const bgIsNewer = !state.rates
       || (bgPost > 0 && curPost > 0 ? (bgPost > curPost || (bgPost === curPost && bgAt > curAt)) : bgAt > curAt);
     if (bgIsNewer) {
-      // لا نستبدل ذهباً أحدث بذهب مفقود أو أقدم من الخلفية
-      if (!bg.gold && state.rates?.gold) bg.gold = state.rates.gold;
-      else if (bg.gold && state.rates?.gold) {
-        const bgGoldTs = Date.parse(bg.gold.post_time || '') || 0;
-        const curGoldTs = Date.parse(state.rates.gold.post_time || '') || 0;
-        if (curGoldTs > bgGoldTs) bg.gold = state.rates.gold;
-      }
+      preserveGold(bg,state.rates);
       if (!bg.remit && state.rates?.remit) bg.remit = recalcRemit(state.rates.remit, bg.usd_syp);
       if (state.rates && !sameRates(state.rates, bg)) {
         state.prev = state.rates; store.set(LS.prev, state.prev);
@@ -434,7 +441,7 @@ const goldSig = (r) => JSON.stringify([r?.gold?.usd, r?.gold?.usd_buy, r?.gold?.
 
 let firstPaint = true, timer = null, lastAttemptAt = 0, lastDirectAt = 0, fetchSeq = 0, pendingManualRefresh = false, failStreak = 0;
 const nextDelay = () => {
-  const base = state.via === 'worker' ? WORKER_REFRESH : DIRECT_REFRESH;
+  const base = store.get('sarraf.rapid') ? 30000 : state.via === 'worker' ? WORKER_REFRESH : DIRECT_REFRESH;
   // نوزّع المواعيد بين الأجهزة مع احترام الحد الأدنى للقراءة المباشرة كي لا تُفوَّت دورة كاملة.
   const mult = failStreak > 0 ? Math.min(4, Math.pow(1.6, failStreak)) : 1;
   const jitter = state.via === 'worker' ? 0.85 + Math.random() * 0.30 : 1 + Math.random() * 0.07;
@@ -450,17 +457,14 @@ function applyQuote(data, manual, streaming) {
       return null;
     }
 
-    if ((Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time)
+    if ((state.rates?.source_kind!=='manual' && data.source_kind!=='manual' && (Date.parse(data.post_time) || 0) < Date.parse(state.rates?.post_time))
         || Date.parse(data.post_time) > Date.now() + 300000) {
-      if (manual) toast('تعذّر اعتماد توقيت النشرة الواردة');
+      if (manual) toast('تعذّر اعتماد السعر الجديد');
       return null;
     }
-    if (Date.parse(data.gold?.post_time) < Date.parse(state.rates?.gold?.post_time)) data.gold = state.rates.gold;
+    preserveGold(data,state.rates);
     if (state.rates && !sameRates(state.rates, data)) {
       state.prev = state.rates; store.set(LS.prev, state.prev); changed = true;
-    }
-    if (!data.gold && state.rates?.gold && state.rates.gold.source !== 'gold-api') {
-      data.gold = state.rates.gold;
     }
     if (!data.remit && state.rates?.remit) {
       data.remit = recalcRemit(state.rates.remit, data.usd_syp);
@@ -473,10 +477,21 @@ function applyQuote(data, manual, streaming) {
     state.lastOkAt = (streaming || data.stale_fallback) && data.fetched ? data.fetched : new Date().toISOString();
     state.online = true;
     failStreak = 0;
-    store.set(LS.rates, data);
-    store.set(LS.okAt, state.lastOkAt);
-    if (!data.stale_fallback) recordHistory(data);
+    if(data.source_kind==='manual'){
+      setTimeout(()=>{
+        if(state.rates!==data)return;
+        state.rates=sanitizeCachedRates(store.get(LS.rates));
+        state.online=false;
+        render(false); refresh({force:true});
+      }, Math.max(1,(data.manual_until||Date.parse(data.post_time)+900000)-Date.now()));
+    } else {
+      store.set(LS.rates,data);
+      store.set(LS.okAt,state.lastOkAt);
+      if(!data.stale_fallback)recordHistory(data);
+    }
+
     afterNewRates(data);
+    marketEvents(data);
     // حفظ النشرة السليمة في كاش الخلفية لتوحيد المصدر بين التطبيق والويدجت وتطهير أي كاش قديم
     P('SarrafNative')?.syncRatesToBg?.({ ratesJson: JSON.stringify(data) }).catch(() => {});
     return changed;
@@ -486,7 +501,7 @@ const feed = liveFeed({
   endpoint: CFG.LIVE_URL,
   enabled: () => isNative && !apiUrl() && channels().join(',') === CFG.CHANNELS.join(','),
   accept(data) {
-    if (data.parser_v !== 2 || data.stale_fallback || !Number.isFinite(Date.parse(data.post_time))) return false;
+    if (data.parser_v !== 3 || data.stale_fallback || !Number.isFinite(Date.parse(data.post_time))) return false;
     const changed = applyQuote(data, false, true);
     if (changed === null) return false;
     state.via = 'live';
@@ -546,9 +561,10 @@ async function refresh({ manual = false, force = false } = {}) {
       try { data = await fetchFromWorker(api, manual); state.via = 'worker'; }
       catch (e) { if (e instanceof SuspectError) { workerAlive = true; throw e; } console.warn('worker failed', e); }
     }
+    if (!data && (CFG.WEB_PREVIEW||CFG.PUBLIC_WEB)) throw Error('تعذّر الاتصال');
     if (!data && !workerAlive) {
       // احتياط: قراءة مباشرة بحد أقصى مرة كل 5 دقايق للتحديث الخلفي، أما عند الفتح أو التحديث اليدوي فيجلب فوراً
-      const throttled = !manual && !force && !firstPaint && state.rates && (Date.now() - lastDirectAt < DIRECT_REFRESH - 5000);
+      const throttled = !manual && !force && !firstPaint && state.rates && (Date.now() - lastDirectAt < (store.get('sarraf.rapid')?25000:DIRECT_REFRESH-5000));
       if (throttled) { state.via = 'direct'; return; }
       lastDirectAt = Date.now();
       state.via = 'direct';
@@ -607,16 +623,15 @@ function afterNewRates(r) {
 
 // ================= السجل (للرسم البياني) =================
 // السجل الكامل من الـ Worker (/history). بدونه: سجل محلي من الأسعار اللي جابها التطبيق (نقطة بالساعة)
-function histPoint(r, t = new Date().toISOString()) {
-  const g21u = r.gold?.usd?.['21'] ?? null;
-  return { t, usd_buy: r.usd_syp.buy, usd_sell: r.usd_syp.sell, g21_usd: g21u, g21_syp: r.gold?.syp?.['21'] ?? (g21u ? g21u * r.usd_syp.sell : null) };
-}
 function recordHistory(r) {
   const h = store.get(LS.hist, []);
-  const p = histPoint(r);
-  const cutoff = Date.now() - 30 * 86400e3;
+  if(r.disagree||r.stale_fallback||r.source_kind==='manual')return;
+  const p=historyPoint(r);
+  store.set('daily44',observations(store.get('daily44',[]),p));
+  if(!Object.keys(p.items).length)return;
+  const cutoff = Date.now() - 366 * 86400e3;
   const keep = h.filter((x) => Date.parse(x.t) >= cutoff);
-  if (keep.length && keep[keep.length - 1].t.slice(0, 13) === p.t.slice(0, 13)) keep[keep.length - 1] = p;
+  if (keep.length && Math.floor(Date.parse(keep.at(-1).t)/3600000) === Math.floor(Date.parse(p.t)/3600000)) keep[keep.length - 1] = p;
   else keep.push(p);
   store.set(LS.hist, keep);
 }
@@ -624,8 +639,8 @@ async function loadRemoteHistory() {
   const url = workerPath('/history');
   if (!url || !(await checkOnlineFast())) return;
   try {
-    const d = await fetchWithTimeout(url + '?days=30', 6000);
-    if (Array.isArray(d.points)) { state.remoteHist = d.points; renderChart(); }
+    const d = await fetchWithTimeout(url + '?days=365', 6000);
+    if (Array.isArray(d.points)) { state.remoteHist = d.points;state.remoteDaily=Array.isArray(d.daily)?d.daily:[]; renderChart(); if(currentView==='wallet')paintWallet(); }
   } catch { /* نكمل بالسجل المحلي */ }
 }
 
@@ -662,8 +677,8 @@ function renderChips() {
 }
 
 function srcRate(r) {
-  if (state.src === 'GOLD') return goldSyp(r, state.karat, state.mode);
-  return CURRENCIES.find((c) => c.id === state.src)?.rate(r, state.mode);
+  if (state.src === 'GOLD') return goldSyp(r, state.karat, tradeMode()?'buy':state.mode);
+  return CURRENCIES.find((c) => c.id === state.src)?.rate(r, tradeMode() ? "buy" : state.mode);
 }
 
 function renderResults(animate) {
@@ -672,9 +687,9 @@ function renderResults(animate) {
     box.textContent = state.online ? 'عم نجيب الأسعار لأول مرة…' : 'لا توجد أسعار محفوظة. اضغط للتحديث عند عودة الاتصال.';
     return;
   }
-  const amount = parseAmount($('amount').value), sr = srcRate(r);
+  const amount = entry($('amount')), sr = srcRate(r);
   const rows = availableCurrencies().filter((c) => c.id !== state.src).map((c) => {
-    const tr = c.rate(r, state.mode), v = sr && tr ? (amount * sr) / tr : null;
+    const tr = c.rate(r, tradeMode()?'sell':state.mode), v = sr && tr ? (amount * sr) / tr : null;
     return `<div class="row fam-${c.fam}" data-row="${c.id}">
       <span class="flag">${flagHtml(c.flag)}</span>
       <div class="meta"><div class="name">${c.name}</div><div class="code">${c.code}</div></div>
@@ -683,13 +698,13 @@ function renderResults(animate) {
   });
   if (state.src !== 'GOLD' && r.gold && goldOn()) {
     // بالعكس: كم غرام/ليرة ذهب يساوي المبلغ
-    const gr = goldSyp(r, state.resKarat, state.mode), v = sr && gr ? (amount * sr) / gr : null;
+    const gr = goldSyp(r, state.resKarat, tradeMode()?'sell':state.mode), v = sr && gr ? (amount * sr) / gr : null;
     const item = GOLD_ITEMS.find((g) => g.k === state.resKarat) || GOLD_ITEMS[0];
     const opts = GOLD_ITEMS.map((g) => `<option value="${g.k}" ${g.k === state.resKarat ? 'selected' : ''}>${g.k === 'lira' ? 'ليرة ذهب' : 'عيار ' + g.k}</option>`).join('');
     rows.push(`<div class="row fam-gold" data-row="GOLD">
       <span class="flag">🥇</span>
       <div class="meta"><div class="name">ذهب <select id="resKarat" aria-label="العيار">${opts}</select></div>
-      <div class="code">${item.unit === 'ليرة' ? 'ليرة ذهب' : 'غرام'}${r.gold.estimated ? ' · تقديري' : ''}</div></div>
+      <div class="code">${item.unit === 'ليرة' ? 'ليرة ذهب' : 'غرام'}${(r.gold.grades?.[state.resKarat]?.status==='derived'||!r.gold.grades&&r.gold.estimated) ? ' · تقديري' : ''}</div></div>
       ${numSpan('res-GOLD', v, 3, 'val')}
     </div>`);
   }
@@ -701,50 +716,19 @@ function renderQuoteDetails() {
   const r = state.rates;
   $('quoteDetails').hidden = !r;
   if (!r) return;
-  // المصادر مختلفة (> 2%)
-  const dn = $('disagreeNote');
-  if (r.disagree?.values?.length > 1) {
-    dn.innerHTML = `⚠️ <b>المصادر مختلفة</b>: ` + r.disagree.values.map((v) =>
-      `${esc(v.channel)} <span class="pair-mini">${fmtNum(v.usd_syp.buy, 2)} / ${fmtNum(v.usd_syp.sell, 2)}</span>`).join(' · ');
-    dn.hidden = false;
-  } else dn.hidden = true;
-
-  $('timesShort').textContent = r.post_time ? `التفاصيل والمصادر · آخر جلب ${state.lastOkAt ? ago(state.lastOkAt) : '—'}` : 'التفاصيل والمصادر';
-  $('postTime').textContent = r.post_time ? `${fmtTime(r.post_time)} (${ago(r.post_time)})` : '—';
-  $('fetchTime').textContent = state.lastOkAt ? `${fmtTime(state.lastOkAt)} (${ago(state.lastOkAt)})` : '—';
-  const bits = [];
-  if (r.source) bits.push(`المصدر المختار: ${r.source_kind === 'telegram' || !r.source_kind ? 't.me/' + r.source : r.source}`);
-  if (r.city) bits.push(CITY_AR[r.city] || r.city);
-  if (r.confirmed_by) bits.push(`مؤكد من ${r.confirmed_by}`);
-  bits.push(state.via === 'live' ? 'بث صرّاف' : state.via === 'worker' ? 'عبر خادم صرّاف المركزي' : 'قراءة مباشرة');
-  $('sourceLine').textContent = bits.join(' · ');
-  const sc = $('sourcesCompare');
-  if (sc && Array.isArray(r.sources_tried) && r.sources_tried.length) {
-    sc.innerHTML = r.sources_tried.filter((s) => s.kind !== 'api').map((s) => (
-      s.ok
-        ? `<div class="src-pill">✓ <b>${esc(s.channel)}</b> (${s.kind === 'whatsapp' ? 'واتساب' : s.kind === 'manual' ? 'إدارة' : 'تلغرام'}): <span class="pair-mini">${fmtNum(s.usd_syp?.buy, 2)} / ${fmtNum(s.usd_syp?.sell, 2)}</span>${s.post_time ? ` · ${ago(s.post_time)}` : ''}</div>`
-        : `<div class="src-pill bad">✕ ${esc(s.channel)}: ${esc(s.error || 'غير متاح')}</div>`
-    )).join('');
-  } else if (sc) sc.innerHTML = '';
+  const note = $('disagreeNote');
+  note.hidden = !r.disagree;
+  note.textContent = r.disagree ? 'السعر غير مؤكّد' : '';
 }
 
 function renderGold(animate) {
   const r = state.rates, g = r?.gold, card = $('goldCard');
   card.hidden = !g || !goldOn();
   if (!g) return;
-  const isLocal = g.is_local ?? !g.estimated;
-  const kindTag = $('goldKindTag');
-  if (kindTag) {
-    const srcLabel = g.source_kind === 'manual' ? 'نشرة معتمدة'
-      : g.source_kind === 'whatsapp' ? 'نشرة واتساب'
-        : isLocal ? 'نشرة تلغرام' : 'من أونصة النشرة';
-    kindTag.textContent = srcLabel;
-    kindTag.className = 'tag ' + (isLocal ? 'local' : 'est');
-  }
   document.querySelectorAll('#goldCur [data-cur]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.cur === state.goldCur)));
   const cur = state.goldCur, cfg = GOLD_CURS[cur], pg = state.prevG, m = state.mode;
   const dec = (v) => (cur === 'TRY' && v != null && v < 1000 ? 2 : cfg.dec);
-  const items = [...GOLD_ITEMS, ...(g.ounce_usd ? [{ k: 'ounce', name: 'أونصة النشرة', sub: '31.1 غرام عيار 24' }] : [])];
+  const items = [...GOLD_ITEMS, ...(g.ounce_usd ? [{ k: 'ounce', name: 'أونصة الذهب', sub: '31.1 غرام عيار 24' }] : [])];
   $('goldList').innerHTML = items.map((it) => {
     const v = goldIn(r, it.k, cur, m), c = dirClass(v, pg ? goldIn(pg, it.k, cur, m) : null);
     const sypEq = cur === 'USD' ? goldSyp(r, it.k, m) : null;
@@ -759,36 +743,9 @@ function renderGold(animate) {
   }).join('');
   fillNums($('goldList'), animate);
   renderGoldCalc(animate);
-  updateGoldTimeLabels();
 }
 
-function updateGoldTimeLabels() {
-  const g = state.rates?.gold;
-  if (!g) return;
-  const gt = g.post_time || g.ounce_time || null;
-  const gAgeH = gt ? (Date.now() - Date.parse(gt)) / 3600e3 : Infinity;
-  const ageTag = $('goldAgeTag');
-  if (ageTag) ageTag.textContent = gt ? `نشرة ${ago(gt)}` : 'وقت غير محدد';
-  const gtEl = $('goldTime');
-  if (gtEl) gtEl.textContent = gt ? `${fmtTime(gt)} (${ago(gt)})${g.source ? ' · ' + g.source : ''}` : 'غير متوفر';
-  const gNote = $('goldFreshNote');
-  if (gNote) {
-    if (g.post_time && gAgeH >= 12) {
-      gNote.textContent = `⚠️ نشرة الذهب أقدم من نشرة العملات (${ago(g.post_time)}) — تحقّق من التوقيت قبل البيع أو الشراء.`;
-      gNote.hidden = false;
-    } else gNote.hidden = true;
-  }
-}
-
-// تحديث خفيف لأوقات النشرة فقط كل 30 ثانية بدون إعادة بناء DOM القوائم (يمنع التقطيع والتجمّد)
 function updateTimeLabelsOnly() {
-  const r = state.rates;
-  if (r) {
-    if ($('timesShort')) $('timesShort').textContent = r.post_time ? `التفاصيل والمصادر · آخر جلب ${state.lastOkAt ? ago(state.lastOkAt) : '—'}` : 'التفاصيل والمصادر';
-    if ($('postTime')) $('postTime').textContent = r.post_time ? `${fmtTime(r.post_time)} (${ago(r.post_time)})` : '—';
-    if ($('fetchTime')) $('fetchTime').textContent = state.lastOkAt ? `${fmtTime(state.lastOkAt)} (${ago(state.lastOkAt)})` : '—';
-    updateGoldTimeLabels();
-  }
   renderStatus();
 }
 
@@ -799,8 +756,8 @@ function renderGoldCalc(animate) {
   $('gcRow')?.classList.toggle('wide', state.gcDir === 'm2g');
   $('gcKarat').innerHTML = ['21', '18', '24'].map((k) => `<button class="press" role="radio" data-k="${k}" aria-checked="${k === state.gcKarat}">عيار ${k}</button>`).join('');
   document.querySelectorAll('#gcDir [data-dir]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.dir === state.gcDir)));
-  const input = parseAmount($('gcGrams').value);
-  const feeRaw = parseAmount($('gcFee').value);
+  const input = entry($('gcGrams'));
+  const feeRaw = entry($('gcFee'));
   const cur = state.goldCur, cfg = GOLD_CURS[cur];
   const feeInUsd = state.gcFeeCur === 'USD' || cur === 'USD';
   // تحويل أجرة الصياغة من الدولار إلى عملة العرض الحالية إذا كان المستخدم يعرض الذهب بعملة أخرى
@@ -837,15 +794,10 @@ function renderGoldCalc(animate) {
 }
 
 // ================= الرسم البياني =================
-function chartSeries() {
-  const remote = state.remoteHist && state.remoteHist.length >= 2;
-  const src = remote ? state.remoteHist : store.get(LS.hist, []);
-  const since = Date.now() - state.chartDays * 86400e3;
-  const pts = src.filter((p) => Date.parse(p.t) >= since).map((p) => ({
-    t: Date.parse(p.t),
-    v: state.chartWhat === 'usd' ? (state.mode === 'sell' ? p.usd_sell : p.usd_buy) : (p.g21_syp ?? (p.g21_usd && p.usd_sell ? p.g21_usd * p.usd_sell : null)),
-  }));
-  return { pts, remote };
+function chartSeries(what=state.chartWhat){
+ const remote=!!state.remoteHist?.length;
+ const pts=series([...(state.remoteHist||[]),...store.get(LS.hist,[])],what,state.mode,state.chartDays);
+ return {pts,remote};
 }
 function renderQuote() {
   const r = state.rates;
@@ -854,7 +806,7 @@ function renderQuote() {
   $('quoteBuy').textContent = fmtNum(r.usd_syp.buy, 2, 2);
   $('quoteSell').textContent = fmtNum(r.usd_syp.sell, 2, 2);
   const plot = $('quotePlot'), delta = $('quoteChange');
-  const trace = priceTrace(store.get(LS.hist, []), r.usd_syp.buy, Date.parse(state.lastOkAt || r.fetched));
+  const trace = priceTrace(store.get(LS.hist, []), r.usd_syp.buy, Date.parse(r.post_time));
   plot.hidden = !trace;
   delta.hidden = !trace;
   if (!trace) return;
@@ -865,17 +817,28 @@ function renderQuote() {
     <defs><linearGradient id="trace" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".26"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
     <path fill="url(#trace)" d="${d} L316 50 H4 Z"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
+function renderDaily(){
+ const offset=Number($('day44').value),box=$('stats44'),coin=state.chartWhat;
+ const d=dailyReport([...store.get('daily44',[]),...(state.remoteDaily||[])],coin,state.mode,offset);
+ box.replaceChildren();
+ if(d)for(const [label,v] of [['أول سعر',d.first[1]],['أعلى',d.high],['أدنى',d.low],[offset?'آخر سعر مسجّل':'آخر سعر',d.last[1]]]){
+  const item=document.createElement('span'),n=document.createElement('bdi');n.textContent=fmtNum(v,coin==='try'?4:2);
+  item.append(label,n);box.append(item);
+ }
+ $('basis44').textContent=labels[coin]+' · '+(state.mode==='sell'?'مبيع':'شراء')+' · '+(d?'حسب الأسعار المسجّلة':'ما في أسعار مباشرة مسجّلة لهاليوم.');
+}
 function renderChart() {
+  renderDaily();
   document.querySelectorAll('#chartWhat [data-what]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.what === state.chartWhat)));
   document.querySelectorAll('#chartRange [data-days]').forEach((b) => b.setAttribute('aria-checked', String(+b.dataset.days === state.chartDays)));
   const { pts, remote } = chartSeries();
-  const isUsd = state.chartWhat === 'usd';
-  const svg = lineChart(pts, { color: isUsd ? 'var(--usd)' : 'var(--gold)', dec: isUsd ? 2 : 0, id: state.chartWhat });
+  const isUsd = !state.chartWhat.startsWith('g') && state.chartWhat!=='lira';
+  const svg = lineChart(pts, { color: isUsd ? 'var(--usd)' : 'var(--gold)', dec: state.chartWhat==='try'?4:isUsd?2:0, id: state.chartWhat });
   const box = $('chart'), chg = $('chartChange');
   // بدون بيانات كفاية البطاقة كلها مخفية (ما منعرض بطاقة فاضية ما إلها عمل)
-  $('chartCard').hidden = !svg;
+  $('chartCard').hidden = !state.rates;
   if (!svg) {
-    box.innerHTML = '';
+    box.textContent = 'الرسم بيظهر لما تتوفر أسعار كافية.';
     chg.textContent = '';
   } else {
     box.innerHTML = svg;
@@ -884,28 +847,23 @@ function renderChart() {
     chg.className = 'chg ' + (pct > 0.005 ? 'up' : pct < -0.005 ? 'down' : '');
     chg.textContent = `${pct > 0 ? '▲' : pct < 0 ? '▼' : ''} ${Math.abs(pct).toFixed(2)}%`;
   }
-  const what = isUsd ? `الدولار (${state.mode === 'sell' ? 'مبيع' : 'شراء'}) بالليرة الجديدة` : 'غرام عيار 21 بالليرة الجديدة';
-  $('chartNote').textContent = `${what} · ` + (remote ? 'من خادم صرّاف، لقطة كل ساعة' : 'من الأسعار اللي جابها التطبيق على هالجهاز');
+  const valid = pts.map(p=>p.v).filter(v=>Number.isFinite(v)&&v>0);
+  $('extremes').textContent = valid.length ? 'أعلى '+fmtNum(Math.max(...valid),2)+'  ·  أدنى '+fmtNum(Math.min(...valid),2) : '';
+  const what=labels[state.chartWhat]+' · '+(state.mode==='sell'?'مبيع':'شراء')+' بالليرة الجديدة'+(pts.some(p=>p.computed)?' · يتضمن أسعاراً محسوبة':'');
+  $('chartNote').textContent = `${what} · ` + (remote ? 'من سجل صرّاف خلال الفترة المتاحة' : 'من الأسعار اللي جابها التطبيق على هالجهاز');
 }
 
 function renderStatus() {
+  updateQuoteState();
+  if(currentView==='wallet')paintWallet?.();
   const b = $('staleBanner'), live = $('livePill');
   const okAge = state.lastOkAt ? (Date.now() - new Date(state.lastOkAt)) / 60000 : Infinity;
   const postAgeH = state.rates?.post_time ? (Date.now() - Date.parse(state.rates.post_time)) / 3600e3 : Infinity;
   const staleLimit = CFG.STALE_MINUTES;
-  $('quoteTime').textContent = state.rates?.post_time ? 'نشرة ' + ago(state.rates.post_time) : 'تحديث';
   let msg = '';
-  if (!state.online && state.rates) {
-    const at = state.rates.post_time || state.lastOkAt;
-    msg = 'بلا اتصال · التحويل على آخر سعر محفوظ' + (at ? ' · ' + fmtTime(at) : '');
-  } else if (!state.online) msg = 'اتصل بالإنترنت مرة لتنزيل الأسعار وحفظها على جهازك.';
-  else if (state.suspect) {
-    const s = state.suspect[0];
-    msg = `⚠️ المصدر نشر سعر بعيد كتير عن آخر سعر (${fmtNum(s.usd_syp.buy, 2)} / ${fmtNum(s.usd_syp.sell, 2)}). عم ننطر تأكيد، ومعروض آخر سعر موثوق.`;
-  }
-  else if (state.rates?.stale_fallback) msg = `⚠️ الخادم يعرض آخر نشرة موثوقة محفوظة (${ago(state.rates.post_time || state.lastOkAt)}) بسبب تعذّر المصادر حالياً.`;
-  else if (state.rates && okAge > staleLimit) msg = `⚠️ الأسعار ما تحدّثت على جهازك ${ago(state.lastOkAt)} — اسحب لتحت للتحديث.`;
-  else if (state.rates && postAgeH >= 12) msg = `⚠️ متصل، لكن آخر نشرة أسعار منشورة ${ago(state.rates.post_time)} — انتبه لتوقيت النشرة.`;
+  if (!state.online) msg=state.rates?'بلا اتصال · آخر سعر محفوظ':'اتصل بالإنترنت لتحميل الأسعار.';
+  else if(state.suspect)msg='بانتظار تأكيد السعر الجديد';
+  else if(state.rates?.stale_fallback)msg='تعذّر التحديث · آخر سعر محفوظ';
   b.hidden = !msg;
   b.textContent = msg;
 
@@ -914,7 +872,7 @@ function renderStatus() {
   const bulletinOld = connected && (postAgeH >= 4 || okAge > staleLimit || !!state.rates?.stale_fallback || !!state.suspect);
   live.classList.toggle('off', !connected);
   live.classList.toggle('warn', bulletinOld);
-  live.querySelector('span').textContent = !connected ? 'بلا نت' : !state.rates ? 'بانتظار السعر' : bulletinOld ? 'آخر سعر محفوظ' : 'محدّث';
+  live.querySelector('span').textContent = !connected ? 'بلا نت' : !state.rates ? 'بانتظار السعر' : bulletinOld ? 'محفوظ' : 'متصل';
 }
 
 function render(animate = false) { renderQuote(); renderTabs(); renderChips(); renderResults(animate); renderQuoteDetails(); renderGold(animate); renderChart(); renderStatus(); }
@@ -924,6 +882,11 @@ function flashChanged() {
   if (reduceMotion) return;
   const r = state.rates;
   const dir = dirClass(r?.usd_syp?.buy, state.prev?.usd_syp?.buy);
+  for(const side of ['buy','sell']){
+    if(r?.usd_syp[side]===state.prev?.usd_syp?.[side])continue;
+    const elem=$(side==='buy'?'quoteBuy':'quoteSell');
+    elem.classList.remove('price-move');void elem.offsetWidth;elem.classList.add('price-move');
+  }
   if (dir) {
     const quote = $('quote');
     quote.classList.remove('flash-up', 'flash-down');
@@ -935,10 +898,18 @@ function flashChanged() {
 }
 
 // ================= شارك السعر =================
-function damascusDateLine() {
-  try {
-    return new Intl.DateTimeFormat('ar-SY-u-nu-latn', { timeZone: 'Asia/Damascus', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date());
-  } catch { return new Date().toLocaleString(); }
+function shareStatus(r){
+  if(r.disagree||state.suspect)return 'أسعار غير مؤكّدة';
+  const stale=t=>!(Date.now()-Date.parse(t)<14400000);
+  if(!state.online||r.stale_fallback||stale(r.post_time))return 'أسعار محفوظة';
+  const keys=foreignEnabled(r).slice(0,4).map(id=>PRICE_KEY[id]);
+  if(goldOn()&&r.gold)keys.push('gold_21');
+  for(const key of keys){
+    const q=r.quotes?.[key]||(key==='gold_21'?r.quotes?.gold:null);
+    if(q?.status==='conflict')return 'أسعار غير مؤكّدة';
+    if(['stale','cached'].includes(q?.status)||stale(q?.post_time||(key==='gold_21'?r.gold?.post_time:r.post_time)))return 'أسعار محفوظة';
+  }
+  return 'أسعار استرشادية';
 }
 // رابط التحميل الثابت (<الـ Worker>/get) وحساب إنستغرام — بينكتبوا على الصورة نفسها،
 // لأن إنستغرام وفيسبوك بياخدوا الصورة وبيتجاهلوا أي نص مرفق معها (سياستهم، مو خلل بالتطبيق)
@@ -952,18 +923,18 @@ function shareHandle() {
 const shortLink = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 // النص اللي بينبعت مع الصورة
 function shareCaption() {
-  const lines = ['أسعار اليوم من تطبيق صرّاف 📲'];
+  const lines = ['أسعار من تطبيق صرّاف 📲'];
   const link = downloadLink();
   if (link) lines.push(`حمّله ببلاش: ${link}`);
   const ig = CFG.SHARE_INSTAGRAM_URL || (CFG.SOCIAL || []).find((s) => s.platform === 'instagram')?.url;
   if (ig) lines.push(`إنستغرام: ${ig}`);
   return lines.join('\n');
 }
-// نشرة نصية كاملة لخيار "نص بس" (واتساب / تلغرام) تتضمن الأسعار المفعّلة والذهب ووقت النشرة
+// نشرة نصية كاملة لخيار "نص بس" (واتساب / تلغرام) تتضمن الأسعار المفعّلة والذهب 
 function shareTextBody(r) {
   const m = state.mode;
-  const lines = ['📊 نشرة صرّاف'];
-  if (r.post_time) lines.push(`🕒 وقت النشرة: ${fmtTime(r.post_time)}`);
+  const lines = ['📊 أسعار صرّاف',shareStatus(r)];
+
   lines.push('');
   for (const id of foreignEnabled(r)) {
     const p = priceOf(r, id);
@@ -989,12 +960,12 @@ export async function buildShareCanvas(format = 'post') {
   });
   if (goldOn() && g21) {
     const gKind = (r.gold?.is_local ?? !r.gold?.estimated) ? 'محلي' : 'تقديري';
-    rows.push({ label: 'غرام ذهب عيار 21', flag: null, color: '#F5C542', mainColor: '#F5C542', main: fmtNum(g21, 0), sub: `ليرة جديدة · ${fmtNum(g21 * RATIO, 0)} قديمة · ${gKind}` });
+    rows.push({ label: 'غرام ذهب عيار 21', flag: null, color: '#F5C542', mainColor: '#F5C542', main: fmtNum(g21, 0), sub: `ليرة جديدة · ${m==='buy'?'شراء':'مبيع'}` });
   }
-  const dateLine = r.post_time ? `نشرة ${fmtTime(r.post_time)}` : damascusDateLine();
+  const dateLine = 'شراء ومبيع بالليرة السورية الجديدة';
   return drawShareImage({
     rows, format, dateLine, author: (CFG.DEVELOPER || {}).name || '',
-    handle: shareHandle(), link: shortLink(downloadLink()), note: 'الأسعار تقريبية من السوق الموازية',
+    handle: shareHandle(), link: shortLink(downloadLink()), note: shareStatus(r),
   });
 }
 async function copyText(text) {
@@ -1060,6 +1031,7 @@ async function myVersionCode() {
   try { return (await P('SarrafNative').otaInfo()).versionCode || 0; } catch { return 0; }
 }
 async function checkApkUpdate(manual = false) {
+  if(CFG.PRIVATE_PREVIEW)return;
   if (!CFG.VERSION_URL || apkChecking || !$('updModal').hidden) return;
   if (!isNative) { if (manual) toast('فحص التحديثات بيشتغل جوا التطبيق'); return; }
   // في الفحص التلقائي نكتفي بمرة كل ساعتين + نافذة CDN 15 دقيقة لتحمّل الضغط العالي على GitHub Pages
@@ -1172,6 +1144,7 @@ async function startApkUpdate() {
 function updateUrl() { return CFG.UPDATE_URL || workerPath('/update'); }
 let updateChecking = false;
 async function checkUpdates() {
+  if(CFG.PRIVATE_PREVIEW)return;
   const url = updateUrl();
   if (!url || updateChecking || !(await checkOnlineFast())) return;
   updateChecking = true;
@@ -1215,32 +1188,23 @@ function showUpdateBar(o) {
 // ================= قديم ⇄ جديد =================
 
 // ================= قديم ⇄ جديد =================
-function fmtInput(raw, maxDec) {
-  let t = normalizeDigits(raw).replace(/[^\d.]/g, '');
-  const i = t.indexOf('.');
-  if (i >= 0) t = t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '').slice(0, maxDec);
-  if (maxDec === 0) t = t.replace('.', '');
-  const [a, b] = t.split('.');
-  const intPart = (a || '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return b !== undefined ? `${intPart || '0'}.${b}` : intPart;
-}
 let onActive = 'old'; // الحقل الذي يكتب فيه المستخدم
 function onUpdate(from) {
   const oldEl = $('onOld'), newEl = $('onNew');
-  if (from === 'old') {
-    oldEl.value = fmtInput(oldEl.value, 0);
-    const v = parseAmount(oldEl.value);
-    newEl.value = oldEl.value ? fmtNum(v / RATIO, 2) : '';
-    store.set(LS.onOld, v || 0);
-  } else {
-    newEl.value = fmtInput(newEl.value, 2);
-    const v = parseAmount(newEl.value);
-    oldEl.value = newEl.value ? fmtNum(v * RATIO, 0) : '';
-    store.set(LS.onOld, v * RATIO || 0);
+  const active=from==='old'?oldEl:newEl, other=active===oldEl?newEl:oldEl;
+  const v=entry(active);
+  if(!Number.isFinite(v)){
+    other.value='';$('onWords').textContent='';
+    document.querySelectorAll('#onQuick button').forEach(b=>b.setAttribute('aria-pressed','false'));
+    return;
   }
+  const old=from==='old'?v:v*RATIO;
+  other.value=active.value?fmtNum(from==='old'?v/RATIO:old,from==='old'?6:4):'';
+  store.set(LS.onOld,old);
   onActive = from;
   const resultIsNew = from === 'old';
   const val = parseAmount(resultIsNew ? newEl.value : oldEl.value);
+  const hint=other.closest('label')?.nextElementSibling;if(hint?.classList.contains('amount-choices'))hint.hidden=true;
   $('onWords').textContent = val ? '= ' + amountToWords(val, resultIsNew ? 'ليرة جديدة' : 'ليرة قديمة', resultIsNew ? 'قرش' : '') : '';
   document.querySelectorAll('#onQuick button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.v === parseAmount(oldEl.value))));
 }
@@ -1250,7 +1214,7 @@ function setupOldNew() {
   $('onFields').classList.toggle('flip', state.onFlip);
   $('onSwap').classList.toggle('turn', state.onFlip);
   const saved = store.get(LS.onOld, 100000);
-  $('onOld').value = saved ? String(saved) : '';
+  $('onOld').value = saved ? exact(saved) : '';
   onUpdate('old');
   $('onOld').addEventListener('input', () => onUpdate('old'));
   $('onNew').addEventListener('input', () => onUpdate('new'));
@@ -1258,18 +1222,20 @@ function setupOldNew() {
   $('onNew').addEventListener('focus', (e) => e.target.select());
   $('onQuick').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    $('onOld').value = b.dataset.v; onUpdate('old');
+    $('onOld').value = b.dataset.v; $('onOld').dispatchEvent(new Event('input'));
   });
   $('onSwap').addEventListener('click', () => {
     state.onFlip = !state.onFlip; store.set(LS.onFlip, state.onFlip);
     $('onSwap').classList.toggle('turn', state.onFlip);
     $('onFields').classList.toggle('flip', state.onFlip);
     const top = state.onFlip ? 'new' : 'old';
-    onUpdate(top);
+    const field=top==='old'?$('onOld'):$('onNew');
+    if(onActive!==top&&field.value){field.value=exact(parseAmount(field.value));onUpdate(top)}
     $(top === 'old' ? 'onOld' : 'onNew').focus();
   });
   $('onCopy').addEventListener('click', async () => {
     const isNew = onActive === 'old';
+    if(!(isNew ? $('onNew') : $('onOld')).value)return;
     const text = `${(isNew ? $('onNew') : $('onOld')).value} ${isNew ? 'ليرة جديدة' : 'ليرة قديمة'}`;
     try { await navigator.clipboard.writeText(text); }
     catch {
@@ -1282,18 +1248,45 @@ function setupOldNew() {
 
 // ================= القائمة الجانبية والصفحات =================
 let currentView = 'main';
-const VIEWS = ['main', 'settings', 'about', 'privacy', 'order'];
+const VIEWS = ['main','wallet', 'settings', 'about', 'privacy', 'order'];
+function settingsGroups(){
+  return document.querySelectorAll('#view-settings main > details.setting-group');
+}
+function openSettingsGroup(id,scroll=true){
+  const target=$(id);
+  if(currentView!=='settings'||!target||target.hidden)return;
+  for(const section of settingsGroups())section.open=section===target;
+  if(scroll)requestAnimationFrame(()=>{
+    if(currentView==='settings'&&target.open&&!target.hidden)
+      target.scrollIntoView({block:'start',behavior:reduceMotion?'auto':'smooth'});
+  });
+}
+function setupSettingsGroups(){
+  // Older WebViews ignore the shared name on details elements.
+  for(const section of settingsGroups())section.addEventListener('toggle',()=>{
+    if(!section.open||section.hidden)return;
+    for(const other of settingsGroups())if(other!==section&&other.open)other.open=false;
+    if(currentView==='settings'&&section.getBoundingClientRect().top<0)
+      section.scrollIntoView({block:'start'});
+  });
+}
 function go(view) {
   closeDrawer();
-  if (view === 'notifications') { go('settings'); setTimeout(() => $('notifySection').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }), 50); return; }
+  if (view === 'notifications') {go('settings');openSettingsGroup('notifySection');return;}
+  const previousView=currentView;
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   currentView = view;
+  if(view==='wallet')paintWallet();else paintWallet?.lock?.();
   const vb = $('videoBubble');
   if (vb) {
     if (view !== 'main') { closeVideoPop(); vb.hidden = true; }
     else if (currentWeeklyVideo && store.get(LS.tipsOn, true) !== false && store.get(LS.wvDismissed) !== currentWeeklyKey) vb.hidden = false;
   }
-  if (view === 'settings') fillSettings();
+  if (view === 'settings') {
+    fillSettings();
+    if(previousView==='order') openSettingsGroup('displaySettings',false);
+    else if(previousView!=='settings') for(const section of settingsGroups())section.open=false;
+  }
   if (view === 'privacy') loadPrivacy();
   if (view === 'order') renderOrder();
   window.scrollTo(0, 0);
@@ -1365,16 +1358,14 @@ function setupPeople() {
 // 7 نقرات على رقم الإصدار → إظهار إعدادات المصدر (رابط الخادم والقنوات)
 let devTaps = 0, devTapTimer = null;
 function onVersionTap() {
-  if (store.get(LS.dev)) { toast('إعدادات المصدر ظاهرة بالإعدادات'); return; }
+  if (unlocked()) {go('settings');openSettingsGroup('sourceSection');return;}
   devTaps++;
   clearTimeout(devTapTimer);
   devTapTimer = setTimeout(() => { devTaps = 0; }, 2500);
   const left = DEV_TAPS - devTaps;
   if (left <= 0) {
     devTaps = 0;
-    store.set(LS.dev, true);
-    haptic();
-    toast('تم إظهار إعدادات المصدر بالإعدادات');
+    openGate();
   } else if (devTaps >= 3) toast(`باقي ${left} ${left === 1 ? 'نقرة' : left === 2 ? 'نقرتين' : 'نقرات'}`, 900);
 }
 
@@ -1472,7 +1463,8 @@ function showWeeklyBubble(wv) {
   currentWeeklyVideo = wv;
   if (store.get(LS.wvDismissed) === currentWeeklyKey) { b.hidden = true; return; }
   const dot = $('vbDot'); if (dot) dot.hidden = false;
-  b.hidden = false;
+  // The tip request may resolve after the user has opened their wallet.
+  b.hidden = currentView !== 'main';
 }
 async function loadTip() {
   const b = $('videoBubble');
@@ -1509,7 +1501,8 @@ function notifySettings() {
   return n;
 }
 function changeSettings() { return store.get(LS.change, { enabled: false, pct: CFG.PRICE_CHANGE_PCT || 1, minHours: CFG.PRICE_CHANGE_MIN_HOURS || 2 }); }
-function alertSettings() { return store.get(LS.alert, { enabled: false, dir: 'above', value: null }); }
+function alertKey(){return LS.alert+'.'+$('assetAlert').value;}
+function alertSettings() { return store.get(alertKey(), { enabled: false, dir: 'above', value: null }); }
 
 // نص الإشعار: العملات المفعّلة بترتيب المستخدم + غرام 21 بعملة الذهب المختارة
 const NOTIFY_ICON = { USD: '💵 ', TRY: '₺ ', EUR: '€ ' };
@@ -1533,13 +1526,19 @@ async function runnerEvent(event, details = {}) {
   if (!BR) return null;
   return BR.dispatchEvent({ label: RUNNER_LABEL, event, details });
 }
+function backgroundApi(){
+  const configured=apiUrl();
+  if(configured)return configured;
+  if(!isNative || CFG.PRIVATE_PREVIEW || !CFG.LIVE_URL || channels().join(',')!==CFG.CHANNELS.join(','))return '';
+  return CFG.LIVE_URL.replace(/\/$/,'')+'/rates';
+}
 async function pushRunnerSettings(force = true) {
   const n = notifySettings();
   const payload = {
-    enabled: n.enabled, time: n.times[0], times: n.times, apiUrl: apiUrl(), channels: channels(),
+    enabled: n.enabled, time: n.times[0], times: n.times, apiUrl: backgroundApi(), channels: channels(),
     goldChannels: CFG.GOLD_CHANNELS || '', goldApi: '', contentUrl: contentUrl(),
-    goldCur: state.goldCur, oldPerNew: RATIO, mode: state.mode, alert: alertSettings(),
-    change: changeSettings(), order: enabledIds(), bgRefresh: false, nativeWidgets: true,
+    goldCur: state.goldCur, oldPerNew: RATIO, mode: state.mode, alert: store.get(LS.alert+".USD",null), alerts: allAlerts(), recovery:store.get("recovery",false),
+    urgent:!!store.get('urgent44'),change: changeSettings(), order: enabledIds(), bgRefresh: false, nativeWidgets: true,
   };
   const sig = JSON.stringify(payload);
   if (!force && store.get(LS.runnerSig) === sig) return;
@@ -1558,7 +1557,7 @@ async function pushMorning() {
 }
 async function ensureNotifyPermission() {
   const LN = P('LocalNotifications');
-  if (!LN) return false;
+  if (!LN) return !isNative;
   try {
     let s = await LN.checkPermissions();
     if (s.display !== 'granted') s = await LN.requestPermissions();
@@ -1628,7 +1627,7 @@ function describeNext(nextAt) {
   } catch { return ''; }
 }
 async function fillSettings() {
-  $('sourceSection').hidden = !store.get(LS.dev);
+  $('sourceSection').hidden = !unlocked();
   if ($('tipsEnabled')) $('tipsEnabled').checked = store.get(LS.tipsOn, true) !== false;
   $('apiUrl').value = apiUrl();
   $('channels').value = channels().join(', ');
@@ -1640,7 +1639,7 @@ async function fillSettings() {
   $('changePct').value = String(c.pct);
   renderChangeStatus();
   $('notifyTest').hidden = !isNative;
-  if (!isNative) $('notifyStatus').textContent = 'الإشعارات بتشتغل بس جوا تطبيق أندرويد.';
+  if (!isNative) $('notifyStatus').textContent = 'التنبيهات داخل الموقع طالما الصفحة مفتوحة.';
   else if (!n.enabled) $('notifyStatus').textContent = 'الإشعار مطفي.';
   else {
     const st = await P('SarrafNative')?.status().catch(() => null);
@@ -1670,7 +1669,7 @@ async function saveTimes(times) {
 }
 function renderChangeStatus() {
   const c = changeSettings();
-  $('changeStatus').textContent = !isNative ? 'التنبيه بيشتغل بس جوا تطبيق أندرويد.'
+  $('changeStatus').textContent = !isNative ? 'التنبيه بيظهر والصفحة مفتوحة.'
     : c.enabled ? `رح يوصلك إشعار إذا تغيّر الدولار أو التركي أو الذهب (المفعّلين) أكتر من ${fmtNum(c.pct, 2)}% عن آخر سعر بلّغناك فيه. الفحص كل ربع ساعة تقريباً.`
       : 'التنبيه مطفي.';
 }
@@ -1783,7 +1782,7 @@ function setupLongPress() {
 function renderAlertStatus() {
   const a = alertSettings();
   const kind = state.mode === 'sell' ? 'المبيع' : 'الشراء';
-  $('alertStatus').textContent = !isNative ? 'التنبيه بيشتغل بس جوا تطبيق أندرويد.'
+  $('alertStatus').textContent = !isNative ? 'التنبيه بيظهر والصفحة مفتوحة.'
     : a.enabled && a.value ? `رح يوصلك إشعار مرة وحدة لما يصير سعر ${kind} ${a.dir === 'below' ? 'تحت' : 'فوق'} ${fmtNum(a.value, 2)} ل.س. الفحص كل ربع ساعة تقريباً.`
       : 'التنبيه مطفي.';
 }
@@ -1791,7 +1790,7 @@ async function saveAlert(patch) {
   let a = { ...alertSettings(), ...patch };
   if (a.enabled && !(a.value > 0)) { a.enabled = false; toast('اكتب السعر أول'); }
   if (a.enabled && isNative && !(await ensureNotifyPermission())) { a.enabled = false; toast('لازم تسمح بالإشعارات'); }
-  store.set(LS.alert, a);
+  store.set(alertKey(), a);
   $('alertEnabled').checked = !!a.enabled;
   renderAlertStatus();
   await pushRunnerSettings();
@@ -1801,6 +1800,14 @@ async function saveAlert(patch) {
 
 // ================= الأحداث =================
 function init() {
+  paintWallet=setupWallet(state,()=>[...(state.remoteHist||[]),...store.get(LS.hist,[])],toast);
+  bindAmounts(['amount','gcGrams','gcFee','alertValue','changePct','onOld','onNew']);
+  if(!Object.hasOwn(labels,state.chartWhat))state.chartWhat='usd';
+  const chartPicker=$('chartSelector');
+  for(const [key,name] of Object.entries(labels))chartPicker.add(new Option(name,key));
+  chartPicker.value=state.chartWhat;
+  chartPicker.onchange=()=>{state.chartWhat=chartPicker.value;store.set(LS.chartWhat,state.chartWhat);renderChart()};
+  setupSettingsGroups();setupPreview();setupAppleInstall();
   setupDashboard(store, night => P('SarrafNative')?.setAppearance?.({ night }).catch(() => {}));
   $('quoteRefresh').onclick = () => refresh({ manual: true });
   // دخول البطاقات بالتتابع (60ms بين كل وحدة)
@@ -1820,19 +1827,19 @@ function init() {
   const amt = $('amount');
   amt.value = store.get(LS.amount, '1');
   amt.addEventListener('input', () => {
-    const n = normalizeDigits(amt.value).replace(/[^\d.,]/g, '');
+    const n = amt.value.replace(/[^0-9٠-٩۰-۹.,،٬٫ ]/g, '');
     if (n !== amt.value) amt.value = n;
-    store.set(LS.amount, amt.value);
+    if(Number.isFinite(entry(amt)))store.set(LS.amount, amt.value);
     // Only the numbers change while typing. Keep the flags and gold selector mounted.
     const rates = state.rates;
     if (!rates) return;
-    const source = srcRate(rates), amount = parseAmount(amt.value);
+    const source = srcRate(rates), amount = entry(amt);
     for (const row of $('results').querySelectorAll('[data-row]')) {
       const id = row.dataset.row;
-      const target = id === 'GOLD' ? goldSyp(rates, state.resKarat, state.mode)
-        : CURRENCIES.find(c => c.id === id)?.rate(rates, state.mode);
+      const target = id === 'GOLD' ? goldSyp(rates, state.resKarat, tradeMode()?'sell':state.mode)
+        : CURRENCIES.find(c => c.id === id)?.rate(rates, tradeMode()?'sell':state.mode);
       const el = row.querySelector('.val');
-      const v = source && target ? amount * source / target : null;
+      const v = Number.isFinite(amount)&&source && target ? amount * source / target : null;
       el.dataset.v = v ?? '';
       setNum(el, el.dataset.k, v, Number(el.dataset.dec), false);
     }
@@ -1895,7 +1902,7 @@ function init() {
   $('gcFee').value = store.get(LS.gcFee, '');
   for (const [id, key] of [['gcGrams', LS.gcGrams], ['gcFee', LS.gcFee]]) {
     $(id).addEventListener('input', (e) => {
-      const n = normalizeDigits(e.target.value).replace(/[^\d.]/g, '');
+      const n = normalizeDigits(e.target.value).replace(/[^\d.,]/g, '');
       if (n !== e.target.value) e.target.value = n;
       store.set(key, n); renderGoldCalc(false);
     });
@@ -1912,10 +1919,6 @@ function init() {
   $('gcKarat').addEventListener('click', (e) => {
     const b = e.target.closest('[data-k]'); if (!b) return;
     state.gcKarat = b.dataset.k; store.set(LS.gcKarat, state.gcKarat); renderGoldCalc(true);
-  });
-  $('timesBtn').addEventListener('click', () => {
-    const open = $('timesMore').hidden;
-    $('timesMore').hidden = !open; $('timesBtn').setAttribute('aria-expanded', String(open));
   });
   $('shareBtn').addEventListener('click', openShareSheet);
   $('shareBackdrop').addEventListener('click', closeShareSheet);
@@ -1958,7 +1961,10 @@ function init() {
 
   // الإعدادات (المصدر: مخفية إلا بعد 7 نقرات على الإصدار)
   $('saveSettings').addEventListener('click', () => {
-    store.set(LS.api, $('apiUrl').value.trim());
+    if (!unlocked()) return openGate();
+    const url=$('apiUrl').value.trim();
+    if (url && !/^https:\/\/[^\s]+$/.test(url)) return toast('استخدم رابط HTTPS صالحاً');
+    store.set(LS.api, url);
     store.set(LS.channels, $('channels').value.split(',').map((s) => s.trim().replace(/^@|^https?:\/\/t\.me\/(s\/)?/g, '')).filter(Boolean));
     state.remoteHist = null;
     pushRunnerSettings();
@@ -1966,7 +1972,7 @@ function init() {
     feed.stop(); feed.start();
     refresh({ manual: true }); loadTip(); loadRemoteHistory(); checkUpdates();
   });
-  $('hideDev').addEventListener('click', () => { store.set(LS.dev, false); $('sourceSection').hidden = true; });
+  $('hideDev').addEventListener('click', () => { unlockedUntil=0; $('sourceSection').hidden = true; });
   $('notifyEnabled').addEventListener('change', async (e) => {
     const on = await setNotify(e.target.checked);
     e.target.checked = on;
@@ -1986,8 +1992,8 @@ function init() {
     const next = ['09:00', '14:00', '20:00'].find((x) => !t.includes(x)) || '12:00';
     t.push(next); saveTimes(t);
   });
-  $('changeEnabled').addEventListener('change', (e) => saveChange({ enabled: e.target.checked, pct: parseAmount($('changePct').value) }));
-  $('changePct').addEventListener('change', (e) => saveChange({ pct: parseAmount(e.target.value) }));
+  $('changeEnabled').addEventListener('change', (e) => saveChange({ enabled: e.target.checked, pct: entry($('changePct')) }));
+  $('changePct').addEventListener('change', (e) => saveChange({ pct: entry(e.target) }));
   $('notifyTest').addEventListener('click', async () => {
     if (!(await ensureNotifyPermission())) { $('notifyStatus').textContent = 'ما في صلاحية للإشعارات.'; return; }
     await pushRunnerSettings();
@@ -2005,16 +2011,19 @@ function init() {
     saveAlert({ dir: b.dataset.dir });
   });
   $('alertValue').addEventListener('change', (e) => {
-    const v = parseAmount(e.target.value);
+    const v = entry(e.target);
+    if(!Number.isFinite(v))return;
     saveAlert({ value: v > 0 ? v : null });
   });
   $('alertEnabled').addEventListener('change', (e) => {
-    const v = parseAmount($('alertValue').value);
+    const v = entry($('alertValue'));
     saveAlert({ enabled: e.target.checked, value: v > 0 ? v : null });
   });
 
   // زر الرجوع في أندرويد
   P('App')?.addListener('backButton', () => {
+    for(const id of ['appleGuide','waSell','waSecret'])if($(id).open)return $(id).close();
+    if ($('waDialog').open) return $('waDialog').close();
     if (drawerOpen()) return closeDrawer();
     if ($('videoPop') && !$('videoPop').hidden) return closeVideoPop();
     if (!$('shareSheet').hidden) return closeShareSheet();
@@ -2069,7 +2078,7 @@ function init() {
   // مزامنة فورية من الخلفية ثم تحديث مباشر بدون تجميد الإطلاق
   // Don't block networking on a slow native read, or discard its offline result.
   Promise.race([syncFromBackground(), new Promise(resolve => setTimeout(resolve, 600))]).finally(startPrices);
-  if (isNative) setupActivity(store, CFG.LIVE_URL);
+  if (isNative && CFG.LIVE_URL) setupActivity(store, CFG.LIVE_URL);
   // تأخير المهام الثانوية بشكل متدرّج حتى لا تتزاحم عند الإطلاق خصوصاً عند ضعف الشبكة
   setTimeout(() => loadTip(), 600);
   setTimeout(() => loadRemoteHistory(), 1500);
@@ -2083,6 +2092,208 @@ function init() {
   setInterval(checkUpdates, 6 * 3600e3);
 }
 
-init();
+const tradeMode=()=>store.get('sarraf.trade',false);
+const sourceAR={'sp-today.com':'الليرة اليوم · الموقع',syp2day:'الليرة اليوم · تلغرام',exchange_Currencyy:'أسعار الصرف في سوريا',aboothman33:'أبو عثمان'};
+function updateQuoteState(){
+  const r=state.rates;
+  if(!r)return;
+  const compact=q=>{
+    if(q?.status==='conflict')return 'غير مؤكّد';
+    if(!state.online||r.stale_fallback||['stale','cached'].includes(q?.status)||Date.now()-Date.parse(q?.post_time||r.post_time)>=14400000)return 'محفوظ';
+    if(q?.status==='derived')return 'محسوب';
+    if(q?.status==='manual')return 'يدوي';
+    return '';
+  };
+  const gold=$('goldStatus'),g=r.gold;
+  if(g){
+    const labels=['18','21','24'].map(k=>compact(r.quotes?.['gold_'+k]||g.grades?.[k]||{post_time:g.post_time}));
+    if(['18','21','24'].some(k=>g.usd?.[k]&&!g.syp?.[k]))labels.push(compact(r.quotes?.usd_syp));
+    gold.textContent=['غير مؤكّد','محفوظ','محسوب','يدوي'].find(v=>labels.includes(v))||'';
+    gold.hidden=!gold.textContent;
+  }
+  for(const id of ['TRY','EUR']){
+    const el=document.querySelector('#results [data-row="'+id+'"] .code');
+    if(el)el.textContent=[id,compact(r.quotes?.[PRICE_KEY[id]])].filter(Boolean).join(' · ');
+  }
+  const images=r.sources_tried?.find(row=>row.channel==='syp2day')?.photos||[];
+  store.set('layout44',trackLayout(store.get('layout44'),images));
+  if(unlocked())showAudit(r);
+}
+let unlockedUntil=0, attempts=0, lockedUntil=0;
+const unlocked=()=>Date.now()<unlockedUntil;
+function showAudit(r){
+ const box=$('waAudit');box.replaceChildren();
+ const line=text=>{const p=document.createElement('p');p.textContent=text;box.appendChild(p)};
+ for(const [key,q] of Object.entries(r?.quotes||{})){
+   if(!q?.source)continue;
+   line([key,sourceAR[q.source]||q.source,fmtTime(q.post_time),q.status].join(' · '));
+ }
+ for(const [k,v] of Object.entries(store.get('layout44',{})))if(v.count>=2)line('⚠ تعذّرت قراءة '+v.count+' صور متتالية لنشرة '+(k==='usd'?'الدولار':'الذهب')+'، راجع القالب.');
+ for(const row of r?.sources_tried||[]){
+   line((sourceAR[row.channel]||row.channel)+' · '+(row.ok?row.usd_syp.buy+' / '+row.usd_syp.sell+' · '+ago(row.post_time):row.error||'غير متاح'));
+   for(const photo of row.photos||[]){
+     const link=document.createElement('a');link.textContent='فتح النشرة '+photo.id;
+     link.href='https://t.me/syp2day/'+encodeURIComponent(photo.id);link.target='_blank';link.rel='noopener noreferrer';box.appendChild(link);
+     for(const [key,part] of Object.entries(photoDecision(photo,r).parts)){
+       const usd=key==='usd_syp',pair=usd?photo.pair:photo.gram?.[key.slice(5)];
+       line([usd?'دولار':'ذهب '+key.slice(5),pair?pair.buy+' / '+pair.sell:'',part.reason,ago(photo.time)].filter(Boolean).join(' · '));
+     }
+   }
+ }
+ for(const x of r?.rejected||[])line([x.channel,x.karat||x.pair,x.reason].join(' · '));
+}
+function openGate(){
+  if(!CFG.WEB_PREVIEW&&!CFG.LOCAL_GATE)return;
+  if(CFG.WEB_PREVIEW){location.assign('/admin');return;}
+  $('unlock').showModal();
+  $('passcode').value='';$('passcode').focus();
+}
+async function verifyLocal(ev) {
+  ev.preventDefault();
+  if(Date.now()<lockedUntil){$('gateMsg').textContent='انتظر دقيقة قبل المحاولة';return;}
+  const secret=$('passcode').value; $('passcode').value='';
+  const gate=CFG.LOCAL_GATE;
+  if(!gate || !crypto.subtle){$('gateMsg').textContent='الحماية غير متاحة في هذه النسخة';return;}
+  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveBits']);
+  const bytes=await crypto.subtle.deriveBits({name:'PBKDF2',salt:Uint8Array.from(gate.salt.match(/../g),x=>parseInt(x,16)),iterations:gate.rounds,hash:'SHA-256'},k,256);
+  if(Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('')!==gate.hash){
+    if(++attempts>=5){lockedUntil=Date.now()+60000;attempts=0;}
+    $('gateMsg').textContent='كلمة السر غير صحيحة';return;
+  }
+  unlockedUntil=Date.now()+300000; attempts=0;$('gateMsg').textContent='';
+  $('unlock').close();go('settings');showAudit(state.rates);openSettingsGroup('sourceSection');
+  setTimeout(()=>{if(!unlocked())$('sourceSection').hidden=true;},300100);
+}
+function allAlerts(){
+  return Object.fromEntries(Array.from($('assetAlert').options).map(o=>[o.value,store.get(LS.alert+'.'+o.value,{enabled:false})]));
+}
+function marketEvents(r){
+  if(!r||r.disagree||r.source_kind==='manual'||r.stale_fallback||state.suspect||Date.now()-Date.parse(r.post_time)>14400000)return;
+  if(isNative){
+    if(store.get('urgent44')||Object.values(allAlerts()).some(a=>a.enabled)||changeSettings().enabled||store.get('recovery'))runnerEvent('quoteArrived',{rates:r}).catch(()=>{});
+    return;
+  }
+  const day=new Date(Date.now()+10800000).toISOString().slice(0,16);
+  const n=notifySettings(),c=changeSettings(), messages=[];
+  if(store.get('urgent44')){
+    const shift=marketShift(r,store.get('shift44',{}));
+    store.set('shift44',shift.next);if(shift.body)messages.push(shift.body);
+  }
+  if(n.enabled&&n.times.includes(day.slice(11))&&store.get('day')!==day){messages.push(morningText(r));store.set('day',day);}
+  if(store.get('recovery')&&store.get('outage'))messages.push('رجعت نشرات السوق');
+  store.set('outage',false);
+  for(const [id,a] of Object.entries(allAlerts())){
+    const gold=id.startsWith('G'), q=r.quotes?.[gold?'gold_'+id.slice(1):PRICE_KEY[id]]||(gold?r.quotes?.gold:null);
+    if(!allowsAlert(r,gold?'gold_'+id.slice(1):PRICE_KEY[id]))continue;
+    const v=gold?goldSyp(r,id.slice(1),state.mode):priceOf(r,id)?.[state.mode];
+    if(!(v>0))continue;
+    const label=gold?'غرام '+id.slice(1):SHORT_NAME[id];
+    const hit=a.enabled&&a.value>0&&(a.dir==='below'?v<=a.value:v>=a.value);
+    const ref='alert.done.'+id, sig=JSON.stringify([a.value,a.dir,state.mode]);
+    if(hit && store.get(ref)!==sig){messages.push(label+' وصل إلى '+fmtNum(v,3));store.set(ref,sig);}
+    if(!a.enabled)store.set(ref,null);
+    const refBase='baseline.'+id+'.'+state.mode;
+    const base=store.get(refBase);
+    if(!base||!c.enabled)store.set(refBase,v);
+    else if(c.enabled && ['USD','TRY','G21'].includes(id) && enabledIds().includes(gold?'GOLD':id) && Date.now()-store.get('moved.'+id,0)>=7200000 && Math.abs(v/base-1)*100>=c.pct){messages.push('تغيّر '+label+' إلى '+fmtNum(v,3));store.set(refBase,v);store.set('moved.'+id,Date.now());}
+  }
+  if(messages.length){
+    const body=messages.join(' · ');
+    $('marketNote').hidden=false;$('marketText').textContent=body;
+    if(window.Notification?.permission==='granted'&&navigator.serviceWorker?.controller&&(!$('pushEnable').checked||!messages.every(x=>x.startsWith('تحرّك مؤكد'))))
+      navigator.serviceWorker.ready.then(sw=>sw.showNotification('صرّاف',{body,icon:'/app192.png',tag:'sarraf-price'})).catch(()=>{});
+  }
+}
+function setupMarketWatch(){
+  const rapid=$('rapid'), native=P('SarrafNative'),android=!!native;
+  const hint=()=>fieldWatch(android?
+    'الجلسة بتستمر ساعة وبتفحص كل دقيقة بالخلفية وكل 30 ثانية والتطبيق مفتوح. فيك توقفها من الإشعار.':
+    'فحص كل 30 ثانية والصفحة مفتوحة. اختَر نسبة التغيّر أو السعر المطلوب تحت.');
+  function fieldWatch(s){$('rapidHelp').textContent=s;}
+  async function syncWatch(){
+    if(android){
+      const r=await native?.watchMarket?.({}).catch(()=>null);
+      store.set('sarraf.rapid',!!r?.active);
+    }
+    rapid.checked=!!store.get('sarraf.rapid');
+  }
+  hint();syncWatch();
+  if(android){
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncWatch()});
+    setInterval(syncWatch,30000);
+  }
+  rapid.onchange=async()=>{
+    const on=rapid.checked;
+    rapid.disabled=true;
+    try{
+      if(on&&!changeSettings().enabled&&!Object.values(allAlerts()).some(a=>a.enabled)){
+        await saveChange({enabled:true});
+        if(!changeSettings().enabled)throw Error();
+      }
+      if(android){
+        if(on&&!(await ensureNotifyPermission()))throw Error();
+        await native.watchMarket({enable:on});
+      }
+      store.set('sarraf.rapid',on);hint();
+      if(on)refresh({force:true});else scheduleNext();
+    }catch{rapid.checked=false;fieldWatch('تعذّر تشغيل المتابعة. تحقق من صلاحية الإشعارات.');}
+    finally{rapid.disabled=false;}
+  };
+  if(!CFG.WEB_PREVIEW&&!CFG.PUBLIC_WEB)return;
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('/sw.js').catch(()=>{});
+    const btn=$('browserNotify');
+    btn.hidden=!window.Notification||Notification.permission==='granted';
+    btn.onclick=async()=>{
+      try{btn.hidden=await Notification.requestPermission()==='granted';}catch{}
+      toast(btn.hidden?'تم السماح بإشعارات المتصفح':'التنبيهات متاحة داخل الصفحة');
+    };
+  }
+  $('installCard').hidden=matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
+  window.addEventListener('beforeinstallprompt',e=>{
+    e.preventDefault();
+    $('installNow').hidden=false;
+    $('installNow').onclick=async()=>{await e.prompt();$('installNow').hidden=true;};
+  });
+  window.addEventListener('appinstalled',()=>$('installCard').hidden=true);
+}
+
+function setupPreview(){
+  $('day44').onchange=renderDaily;
+  $('recover44').onclick=()=>{if(confirm('فتح واجهة 4.3 على نفس الجهاز؟ تبقى المحفظة محفوظة.')){try{localStorage.setItem('sarraf.compat','yes')}catch{}location.replace('compat43.html')}};
+  $('urgent44').checked=!!store.get('urgent44');
+  $('urgent44').onchange=async e=>{
+    const el=e.target;
+    if(isNative&&el.checked&&!(await ensureNotifyPermission()))el.checked=false;
+    store.set('urgent44',el.checked);store.set('shift44',{});pushRunnerSettings();
+    if(el.checked&&state.rates)marketEvents(state.rates);
+  };
+  setupMarketWatch();
+  if(CFG.WEB_PREVIEW)setupPush();
+  $('privateMark').hidden=!CFG.PRIVATE_PREVIEW;
+  $('checkUpdBtn').hidden=!!(CFG.PRIVATE_PREVIEW||CFG.PUBLIC_WEB);
+  $('gateForm').onsubmit=verifyLocal;
+  $('exitGate').onclick=()=>$('unlock').close();
+  $('closeMarket').onclick=()=>$('marketNote').hidden=true;
+  $('assetAlert').onchange=()=>fillSettings();
+  $('recovery').checked=!!store.get('recovery');
+  $('recovery').onchange=async e=>{
+    if(e.target.checked&&!(await ensureNotifyPermission()))e.target.checked=false;
+    store.set('recovery',e.target.checked);pushRunnerSettings();
+  };
+  const choose=()=>{
+    const t=tradeMode();$('trade').checked=t;
+    document.querySelector('.mode').hidden=t;
+    $('tradeInfo').hidden=!t;
+  };
+  $('trade').onchange=e=>{store.set('sarraf.trade',e.target.checked);choose();render(false);};
+  choose();
+  if(!isNative) {
+    setInterval(()=>{if(state.rates&&state.online)marketEvents(state.rates);},30000);
+    window.addEventListener('offline',()=>store.set('outage',true));
+  }
+}
+
+init();window.ready44=true;clearTimeout(window.recoverTimer);
 // للتجربة من المتصفح
 window.__sarraf = { buildShareCanvas, state, refresh, render, nextDelay, shareCaption, morningText, getOrder };
